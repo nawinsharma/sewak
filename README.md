@@ -1,0 +1,51 @@
+# Sewak (सेवक)
+
+**Tell it. Sewak does it.**
+
+Sewak (Sanskrit/Nepali for "one who serves") is an open-source agent that
+operates your Mac. Describe a task; Sewak looks at your screen, plans the next
+few clicks and keystrokes, and does them while you watch.
+
+- Commands run the moment the model writes each line, not after the whole reply
+- Dry-run by default: see exactly what it *would* do first
+- Asks before sending, deleting, paying or pressing Return on typed text
+- Never types dangerous shell commands (`sudo`, `rm -rf`, `curl | sh`, ...)
+- Esc twice stops everything; touch the mouse or keyboard and it pauses
+
+## Status
+
+Early. macOS only, text input only. Voice and accessibility-tree grounding are next.
+
+## Run
+
+Needs [uv](https://docs.astral.sh/uv/) and Claude credentials
+(`ant auth login`, or set `ANTHROPIC_API_KEY`).
+
+Grant your terminal **Screen Recording**, and for live mode **Accessibility**
+and **Input Monitoring** (System Settings > Privacy & Security), then restart it.
+
+```bash
+uv run sewak.py --text "open Safari and search for weather"          # dry run
+uv run sewak.py --live --text "open Safari and search for weather"   # real input
+```
+
+Options: `--model` (default `claude-opus-5-5`), `--effort low|medium|high`, `--max-turns N`.
+Each run logs timings to `runs/<time>.jsonl`.
+
+## How it works
+
+```
+screenshot ──> Claude ──> "click 412 88"   ──> safety gate ──> mouse/keyboard
+     ^                    "type \"weather\""                         │
+     └────────────── wait for the screen to change ◄─────────────────┘
+```
+
+The model writes one command per line (`click`, `type`, `press`, `scroll`,
+`drag`, `wait`, `say`, `done`). Each line passes the safety gate
+(deny / confirm / allow) and runs immediately.
+
+## Test
+
+```bash
+uv run --with anthropic --with pyautogui --with pillow python test_sewak.py
+```
