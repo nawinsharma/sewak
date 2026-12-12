@@ -1,6 +1,7 @@
 from PIL import Image
 
-from sewak import Guard, diff, gate, parse_line, shown
+import ax
+from sewak import Guard, diff, execute, gate, parse_line, shown
 
 
 def test_parse():
@@ -50,6 +51,27 @@ def test_gate():
     assert gate(big) == "deny"
 
 
+def test_elements():
+    c = parse_line("click #12")
+    assert (c.verb, c.element, c.nums) == ("click", 12, [])
+    assert parse_line("- `click(#3)`").element == 3
+    t = parse_line('type #4 "hello, world"')
+    assert (t.element, t.text) == (4, "hello, world")
+    assert parse_line("type #4") is None
+    assert parse_line("click #x") is None
+
+    send = ax.Element(1, "button", "Send", 100, 100, 50, 20)
+    field = ax.Element(2, "textfield", "Search", 10, 10, 200, 30)
+    els = [field, send]
+    assert ax.format_table(els, 2.0).splitlines()[1] == '#1 button "Send" at 62,55'
+    assert ax.hit(els, 120, 110) is send and ax.hit(els, 5, 5) is None
+    # name floor: risky target asks, by element id or by the pixel click landing on it
+    assert gate(parse_line("click #1"), target="Send") == "confirm"
+    assert gate(parse_line("click #2"), target="Search") == "allow"
+    assert execute(parse_line("click #1"), 1.0, live=False, elements=els) == "dry"
+    assert execute(parse_line("click #9"), 1.0, live=False, elements=els) == "invalid"
+
+
 def test_shown():
     assert shown("ok\x1b[2Jbad") == "ok\\x1b[2Jbad"
     assert shown("café नमस्ते") == "café नमस्ते"
@@ -69,4 +91,4 @@ def test_guard_touch():
 
 
 if __name__ == "__main__":
-    test_parse(); test_gate(); test_shown(); test_diff(); test_guard_touch(); print("ok")
+    test_parse(); test_gate(); test_elements(); test_shown(); test_diff(); test_guard_touch(); print("ok")

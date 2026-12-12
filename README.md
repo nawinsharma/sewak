@@ -14,7 +14,7 @@ few clicks and keystrokes, and does them while you watch.
 
 ## Status
 
-Early. macOS only, text input only (any language: non-ASCII text is typed as Unicode key events). Voice and accessibility-tree grounding are next.
+Early. macOS only, typed input only (any language: non-ASCII text is typed as Unicode key events). Voice input is next.
 
 ## Run
 
@@ -43,6 +43,22 @@ screenshot ──> Claude ──> "click 412 88"   ──> safety gate ──> m
 The model writes one command per line (`click`, `type`, `press`, `scroll`,
 `drag`, `wait`, `say`, `done`). Each line passes the safety gate
 (deny / confirm / allow) and runs immediately.
+
+## Element table
+
+Each turn Sewak also reads the front window's accessibility tree and sends a
+numbered list of its buttons, fields and links:
+
+```
+#3 textfield "Search" at 412,88
+#7 button "Send" at 980,640
+```
+
+The model can then write `click #7` or `type #3 "weather"` instead of guessing
+pixels. `click #N` presses the control through Accessibility, so your pointer
+doesn't move. A click on an element whose name sounds risky ("Send", "Delete",
+"Pay") asks first, whether it targets `#N` or a pixel. Password fields are
+never read or listed.
 
 ## Test
 
