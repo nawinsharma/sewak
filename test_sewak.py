@@ -1,6 +1,6 @@
 from PIL import Image
 
-from sewak import Guard, diff, gate, parse_line
+from sewak import Guard, diff, gate, parse_line, shown
 
 
 def test_parse():
@@ -34,6 +34,25 @@ def test_gate():
                 'type ":(){ :|:& };:"', 'type "diskutil eraseDisk"']:
         assert g(bad) == "deny", bad
     assert g('type "sudoku tips"') == "allow"  # word boundary
+    # control characters and Enter aliases
+    cr = parse_line('type "x"'); cr.text = "hi\rthere"
+    assert gate(cr) == "confirm"
+    for k in ("enter", "num_enter", "kp_enter", "cmd+enter"):
+        assert g(f"press {k}") == "confirm", k
+    assert g("press fn+delete") == "confirm"
+    # shell metacharacters ask first
+    assert g('type "ls | head"') == "confirm"
+    # deny phrase split across commands
+    assert gate(parse_line('type "o rm -rf /"'), typed_before="sud") == "deny"
+    assert gate(parse_line('type "rf ~"'), typed_before="rm -") == "deny"
+    # length cap
+    big = parse_line('type "x"'); big.text = "a" * 2001
+    assert gate(big) == "deny"
+
+
+def test_shown():
+    assert shown("ok\x1b[2Jbad") == "ok\\x1b[2Jbad"
+    assert shown("café नमस्ते") == "café नमस्ते"
 
 
 def test_diff():
@@ -50,4 +69,4 @@ def test_guard_touch():
 
 
 if __name__ == "__main__":
-    test_parse(); test_gate(); test_diff(); test_guard_touch(); print("ok")
+    test_parse(); test_gate(); test_shown(); test_diff(); test_guard_touch(); print("ok")

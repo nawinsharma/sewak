@@ -114,18 +114,35 @@ def parse_line(line: str) -> Command | None:
 
 # ---------- safety gate ----------
 
-def gate(cmd: Command) -> str:
-    """'deny' | 'confirm' | 'allow'. Deny beats confirm; nothing overrides deny."""
+ENTER_KEYS = {"return", "enter", "num_enter", "kp_enter", "\n", "\r"}
+DELETE_KEYS = {"delete", "del", "forwarddelete"}
+SHELL_META = re.compile(r"[|;&$`<>]")
+MAX_TYPE = 2000
+
+
+def gate(cmd: Command, typed_before: str = "") -> str:
+    """'deny' | 'confirm' | 'allow'. Deny beats confirm; nothing overrides deny.
+
+    typed_before: text already typed this task, so a deny phrase split across
+    several type commands ("sud" then "o rm ...") is still caught.
+    """
     if cmd.verb == "type":
-        if DENY.search(cmd.text):
+        if DENY.search(typed_before[-200:] + cmd.text) or len(cmd.text) > MAX_TYPE:
             return "deny"
-        if "\n" in cmd.text or RISKY.search(cmd.text):
+        # control characters (\n, \r, \t, escapes) can press Enter or move focus; shell
+        # metacharacters mean it may be a command line
+        if any(not c.isprintable() for c in cmd.text) or SHELL_META.search(cmd.text) or RISKY.search(cmd.text):
             return "confirm"
     if cmd.verb == "press":
         keys = cmd.text.split("+")
-        if keys[-1] in {"return", "enter"} or "delete" in keys or ("backspace" in keys and "cmd" in keys):
+        if keys[-1] in ENTER_KEYS or DELETE_KEYS & set(keys) or ("backspace" in keys and "cmd" in keys):
             return "confirm"
     return "allow"
+
+
+def shown(s: str) -> str:
+    """Model text made safe for the terminal: control characters (ANSI escapes) shown escaped."""
+    return "".join(c if c.isprintable() else repr(c)[1:-1] for c in s)
 
 
 # ---------- user guard: Esc twice + touch detection (Quartz listen-only event tap) ----------
@@ -162,16 +179,17 @@ class Guard:
                 Quartz.CGEventTapEnable(tap, True)
                 return event
             now = time.monotonic()
-            if now < self.self_until or Quartz.CGEventGetIntegerValueField(
-                event, Quartz.kCGEventSourceUnixProcessID
-            ) == me:
+            if Quartz.CGEventGetIntegerValueField(event, Quartz.kCGEventSourceUnixProcessID) == me:
                 return event
-            if etype == Quartz.kCGEventKeyDown and Quartz.CGEventGetIntegerValueField(
+            is_esc = etype == Quartz.kCGEventKeyDown and Quartz.CGEventGetIntegerValueField(
                 event, Quartz.kCGKeyboardEventKeycode
-            ) == ESC_KEYCODE:
+            ) == ESC_KEYCODE
+            if is_esc:  # checked even while we are posting input: the stop must always work
                 if now - self._last_esc < 1.0:
                     self.stopped = True
                 self._last_esc = now
+            elif now < self.self_until:
+                return event  # likely our own input echoing back
             self.touched = now
             return event
 
@@ -253,34 +271,34 @@ class Log:
         self.f.flush()
 
 
-def execute(cmd: Command, scale: float, live: bool, guard: Guard | None = None) -> str:
+def execute(cmd: Command, scale: float, live: bool, guard: Guard | None = None, typed_before: str = "") -> str:
     """Run one command. Returns verdict: ran | dry | skipped | denied | done | said."""
     p = [round(n * scale) for n in cmd.nums]
     if cmd.verb == "say":
-        print(f"  💬 {cmd.text}")
+        print(f"  💬 {shown(cmd.text)}")
         return "said"
     if cmd.verb == "done":
-        print(f"  ✅ {cmd.text}")
+        print(f"  ✅ {shown(cmd.text)}")
         return "done"
-    verdict = gate(cmd)
+    verdict = gate(cmd, typed_before)
     if verdict == "deny":
-        print(f"  ⛔ denied: {cmd.line}")
+        print(f"  ⛔ denied: {shown(cmd.line)}")
         return "denied"
     if cmd.verb == "wait":
         if live:
             time.sleep(min(cmd.nums[0], 5000) / 1000)
         return "ran" if live else "dry"
     if not live:
-        print(f"  · {cmd.line}" + (f"  -> points {p}" if p else "") + ("  (would ask)" if verdict == "confirm" else ""))
+        print(f"  · {shown(cmd.line)}" + (f"  -> points {p}" if p else "") + ("  (would ask)" if verdict == "confirm" else ""))
         return "dry"
     if verdict == "confirm":
-        ok = input(f"  ⚠️  confirm `{cmd.line}`? [y/N] ").strip().lower() == "y"
+        ok = input(f"  ⚠️  confirm `{shown(cmd.line)}`? [y/N] ").strip().lower() == "y"
         if guard:
             guard.touched = 0.0  # typing the answer is not "touching" the task
         if not ok:
             print("  skipped")
             return "skipped"
-    print(f"  ▶ {cmd.line}" + (f"  -> points {p}" if p else ""))
+    print(f"  ▶ {shown(cmd.line)}" + (f"  -> points {p}" if p else ""))
 
     import pyautogui
 
@@ -299,10 +317,14 @@ def execute(cmd: Command, scale: float, live: bool, guard: Guard | None = None) 
         elif cmd.verb == "scroll":
             pyautogui.scroll(-cmd.nums[0])  # pyautogui: positive = up
         elif cmd.verb == "type":
-            if cmd.text.isascii():
-                pyautogui.write(cmd.text, interval=0.01)
-            else:
-                paste(cmd.text)
+            for i in range(0, len(cmd.text), 20):  # chunks, so Esc-twice can cut long text short
+                if guard and guard.stopped:
+                    raise Stop
+                chunk = cmd.text[i : i + 20]
+                if chunk.isascii():
+                    pyautogui.write(chunk, interval=0.01)
+                else:
+                    type_unicode(chunk)
         elif cmd.verb == "press":
             keys = ["command" if k == "cmd" else k for k in cmd.text.split("+")]
             pyautogui.hotkey(*keys)
@@ -312,15 +334,16 @@ def execute(cmd: Command, scale: float, live: bool, guard: Guard | None = None) 
     return "ran"
 
 
-def paste(text: str) -> None:
-    """Type non-ASCII text (pyautogui.write drops it) via the clipboard, then restore the clipboard."""
-    import pyautogui
+def type_unicode(text: str) -> None:
+    """Type any text (pyautogui.write drops non-ASCII) as Unicode key events. Never touches the clipboard."""
+    import Quartz
 
-    saved = subprocess.run(["pbpaste"], capture_output=True).stdout
-    subprocess.run(["pbcopy"], input=text.encode(), check=True)
-    pyautogui.hotkey("command", "v")
-    time.sleep(0.15)  # let the app read the clipboard before we put the old contents back
-    subprocess.run(["pbcopy"], input=saved, check=True)  # ponytail: restores text only, not images
+    for ch in text:
+        for down in (True, False):
+            e = Quartz.CGEventCreateKeyboardEvent(None, 0, down)
+            Quartz.CGEventKeyboardSetUnicodeString(e, len(ch.encode("utf-16-le")) // 2, ch)
+            Quartz.CGEventPost(Quartz.kCGHIDEventTap, e)
+        time.sleep(0.01)
 
 
 def release_all() -> None:
@@ -351,6 +374,7 @@ def run(task: str, model: str, live: bool, max_turns: int, effort: str) -> None:
     client = anthropic.Anthropic()
     log = Log()
     log("start", task=task, model=model, live=live, effort=effort)
+    typed = ""  # all text typed this task, for the split-phrase deny check
     history: list[str] = []  # commands already run, as text (no old images: cheap)
     img = screenshot()
 
@@ -370,6 +394,7 @@ def run(task: str, model: str, live: bool, max_turns: int, effort: str) -> None:
             buf, outcome = "", None  # outcome: None | "done" | "paused"
 
             def handle(line: str) -> str | None:
+                nonlocal typed
                 cmd = parse_line(line)
                 if cmd is None:
                     return None
@@ -378,7 +403,9 @@ def run(task: str, model: str, live: bool, max_turns: int, effort: str) -> None:
                 if guard and guard.touched_since(t0):
                     return "paused"
                 t_line = time.monotonic() - t0
-                verdict = execute(cmd, scale, live, guard)
+                verdict = execute(cmd, scale, live, guard, typed)
+                if cmd.verb == "type" and verdict in ("ran", "dry"):
+                    typed = (typed + cmd.text)[-500:]
                 log("cmd", turn=turn, line=cmd.line, verdict=verdict,
                     at_ms=round(t_line * 1000), dispatch_ms=round((time.monotonic() - t0 - t_line) * 1000))
                 if verdict in ("ran", "dry", "said"):
