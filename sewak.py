@@ -299,7 +299,10 @@ def execute(cmd: Command, scale: float, live: bool, guard: Guard | None = None) 
         elif cmd.verb == "scroll":
             pyautogui.scroll(-cmd.nums[0])  # pyautogui: positive = up
         elif cmd.verb == "type":
-            pyautogui.write(cmd.text, interval=0.01)  # ponytail: ASCII only; clipboard paste for unicode later
+            if cmd.text.isascii():
+                pyautogui.write(cmd.text, interval=0.01)
+            else:
+                paste(cmd.text)
         elif cmd.verb == "press":
             keys = ["command" if k == "cmd" else k for k in cmd.text.split("+")]
             pyautogui.hotkey(*keys)
@@ -307,6 +310,17 @@ def execute(cmd: Command, scale: float, live: bool, guard: Guard | None = None) 
         if guard:
             guard.self_until = time.monotonic() + 0.15  # let our last events drain
     return "ran"
+
+
+def paste(text: str) -> None:
+    """Type non-ASCII text (pyautogui.write drops it) via the clipboard, then restore the clipboard."""
+    import pyautogui
+
+    saved = subprocess.run(["pbpaste"], capture_output=True).stdout
+    subprocess.run(["pbcopy"], input=text.encode(), check=True)
+    pyautogui.hotkey("command", "v")
+    time.sleep(0.15)  # let the app read the clipboard before we put the old contents back
+    subprocess.run(["pbcopy"], input=saved, check=True)  # ponytail: restores text only, not images
 
 
 def release_all() -> None:

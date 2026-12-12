@@ -14,7 +14,7 @@ few clicks and keystrokes, and does them while you watch.
 
 ## Status
 
-Early. macOS only, text input only. Voice and accessibility-tree grounding are next.
+Early. macOS only, text input only (any language: non-ASCII text is pasted). Voice and accessibility-tree grounding are next.
 
 ## Run
 
