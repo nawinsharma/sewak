@@ -1,7 +1,7 @@
 from PIL import Image
 
 import ax
-from sewak import Guard, diff, execute, gate, parse_line, shown
+from sewak import Guard, diff, execute, gate, normalize_keys, parse_line, shown
 
 
 def test_parse():
@@ -41,6 +41,11 @@ def test_gate():
     for k in ("enter", "num_enter", "kp_enter", "cmd+enter"):
         assert g(f"press {k}") == "confirm", k
     assert g("press fn+delete") == "confirm"
+    # any position, any alias
+    for combo in ("enter+cmd", "return+shift", "win+delete", "super+backspace", "cmd+del", "alt+forwarddelete"):
+        assert g(f"press {combo}") == "confirm", combo
+    assert normalize_keys("enter+cmd") == ["command", "enter"]
+    assert normalize_keys("Win+Shift+t") == ["command", "shift", "t"]
     # shell metacharacters ask first
     assert g('type "ls | head"') == "confirm"
     # deny phrase split across commands

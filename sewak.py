@@ -125,8 +125,25 @@ def parse_line(line: str) -> Command | None:
 
 # ---------- safety gate ----------
 
-ENTER_KEYS = {"return", "enter", "num_enter", "kp_enter", "\n", "\r"}
-DELETE_KEYS = {"delete", "del", "forwarddelete"}
+ENTER_KEYS = {"return", "enter", "\n", "\r"}
+DELETE_KEYS = {"delete"}
+MODIFIERS = ("command", "option", "ctrl", "shift", "fn")
+KEY_ALIASES = {
+    "cmd": "command", "win": "command", "super": "command", "meta": "command",
+    "opt": "option", "alt": "option", "control": "ctrl",
+    "num_enter": "enter", "kp_enter": "enter",
+    "del": "delete", "forwarddelete": "delete",
+}
+
+
+def normalize_keys(combo: str) -> list[str]:
+    """'enter+cmd' -> ['command', 'enter']: canonical pyautogui names, modifiers first.
+
+    The gate and the executor both use this list, so an alias or a reordered
+    combo cannot look harmless to one and act differently in the other.
+    """
+    keys = [KEY_ALIASES.get(k, k) for k in combo.lower().split("+") if k]
+    return sorted(keys, key=lambda k: 0 if k in MODIFIERS else 1)
 SHELL_META = re.compile(r"[|;&$`<>]")
 MAX_TYPE = 2000
 
@@ -147,8 +164,8 @@ def gate(cmd: Command, typed_before: str = "", target: str = "") -> str:
         if any(not c.isprintable() for c in cmd.text) or SHELL_META.search(cmd.text) or RISKY.search(cmd.text):
             return "confirm"
     if cmd.verb == "press":
-        keys = cmd.text.split("+")
-        if keys[-1] in ENTER_KEYS or DELETE_KEYS & set(keys) or ("backspace" in keys and "cmd" in keys):
+        keys = set(normalize_keys(cmd.text))
+        if ENTER_KEYS & keys or DELETE_KEYS & keys or {"backspace", "command"} <= keys:
             return "confirm"
     if cmd.verb in ("click", "double", "type") and RISKY.search(target):
         return "confirm"
@@ -358,8 +375,7 @@ def execute(cmd: Command, scale: float, live: bool, guard: Guard | None = None, 
                 else:
                     type_unicode(chunk)
         elif cmd.verb == "press":
-            keys = ["command" if k == "cmd" else k for k in cmd.text.split("+")]
-            pyautogui.hotkey(*keys)
+            pyautogui.hotkey(*normalize_keys(cmd.text))
     finally:
         if guard:
             guard.self_until = time.monotonic() + 0.15  # let our last events drain
