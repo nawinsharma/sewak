@@ -45,5 +45,50 @@ def transcribe(audio, model: str = "base", language: str | None = None) -> str:
     return " ".join(s.text.strip() for s in segments).strip()
 
 
+RIGHT_OPTION = 61  # keycode
+
+
+class PushToTalk:
+    """Hold Right Option anywhere on the Mac to record; let go to stop."""
+
+    def __init__(self) -> None:
+        self.pressed = threading.Event()
+        self.released = threading.Event()
+
+    def start(self) -> bool:
+        import Quartz
+
+        from tap import start_tap
+
+        return start_tap([Quartz.kCGEventFlagsChanged], self._on_event)
+
+    def _on_event(self, etype: int, event) -> None:
+        import Quartz
+
+        if Quartz.CGEventGetIntegerValueField(event, Quartz.kCGKeyboardEventKeycode) != RIGHT_OPTION:
+            return
+        if Quartz.CGEventGetFlags(event) & Quartz.kCGEventFlagMaskAlternate:
+            self.released.clear()
+            self.pressed.set()
+        else:
+            self.released.set()
+
+    def record(self):
+        """Block until the key is held, record until it is let go. Mono float32 16 kHz."""
+        import numpy as np
+        import sounddevice as sd
+
+        if self.released.is_set():
+            self.pressed.clear()  # a press that already ended (e.g. during the last task) is stale
+        self.pressed.wait()
+        self.pressed.clear()
+        chunks: list = []
+        with sd.InputStream(samplerate=SAMPLE_RATE, channels=1, dtype="float32",
+                            callback=lambda indata, *_: chunks.append(indata.copy())):
+            print("🎙  listening...", flush=True)
+            self.released.wait()  # set already if the key was let go before the mic opened
+        return np.concatenate(chunks)[:, 0] if chunks else np.zeros(0, dtype="float32")
+
+
 def listen(model: str = "base", language: str | None = None) -> str:
     return transcribe(record_until_enter(), model, language)

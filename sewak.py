@@ -29,7 +29,6 @@ import shlex
 import subprocess
 import sys
 import tempfile
-import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -188,57 +187,39 @@ class Guard:
         self._last_esc = 0.0
 
     def start(self) -> bool:
-        """Start the tap thread. False if macOS refused (needs Accessibility / Input Monitoring)."""
-        ready = threading.Event()
-        ok = [False]
-        threading.Thread(target=self._run, args=(ready, ok), daemon=True).start()
-        ready.wait(2)
-        return ok[0]
-
-    def _run(self, ready: threading.Event, ok: list[bool]) -> None:
+        """Start watching. False if macOS refused (needs Accessibility / Input Monitoring)."""
         import Quartz
 
-        me = os.getpid()
+        from tap import start_tap
+
         kinds = [
             Quartz.kCGEventKeyDown, Quartz.kCGEventLeftMouseDown, Quartz.kCGEventRightMouseDown,
             Quartz.kCGEventMouseMoved, Quartz.kCGEventScrollWheel, Quartz.kCGEventLeftMouseDragged,
         ]
-        mask = 0
-        for k in kinds:
-            mask |= Quartz.CGEventMaskBit(k)
+        return start_tap(kinds, self._on_event)
 
-        def cb(proxy, etype, event, refcon):
-            if etype in (Quartz.kCGEventTapDisabledByTimeout, Quartz.kCGEventTapDisabledByUserInput):
-                Quartz.CGEventTapEnable(tap, True)
-                return event
-            now = time.monotonic()
-            if Quartz.CGEventGetIntegerValueField(event, Quartz.kCGEventSourceUnixProcessID) == me:
-                return event
-            is_esc = etype == Quartz.kCGEventKeyDown and Quartz.CGEventGetIntegerValueField(
-                event, Quartz.kCGKeyboardEventKeycode
-            ) == ESC_KEYCODE
-            if is_esc:  # checked even while we are posting input: the stop must always work
-                if now - self._last_esc < 1.0:
-                    self.stopped = True
-                self._last_esc = now
-            elif now < self.self_until:
-                return event  # likely our own input echoing back
-            self.touched = now
-            return event
+    def reset(self) -> None:
+        """Fresh state for the next task (listen mode reuses one guard)."""
+        self.stopped = False
+        self.touched = 0.0
+        self._last_esc = 0.0
 
-        tap = Quartz.CGEventTapCreate(
-            Quartz.kCGSessionEventTap, Quartz.kCGHeadInsertEventTap,
-            Quartz.kCGEventTapOptionListenOnly, mask, cb, None,
-        )
-        if tap is None:
-            ready.set()
+    def _on_event(self, etype: int, event) -> None:
+        import Quartz
+
+        now = time.monotonic()
+        if Quartz.CGEventGetIntegerValueField(event, Quartz.kCGEventSourceUnixProcessID) == os.getpid():
             return
-        src = Quartz.CFMachPortCreateRunLoopSource(None, tap, 0)
-        Quartz.CFRunLoopAddSource(Quartz.CFRunLoopGetCurrent(), src, Quartz.kCFRunLoopCommonModes)
-        Quartz.CGEventTapEnable(tap, True)
-        ok[0] = True
-        ready.set()
-        Quartz.CFRunLoopRun()
+        is_esc = etype == Quartz.kCGEventKeyDown and Quartz.CGEventGetIntegerValueField(
+            event, Quartz.kCGKeyboardEventKeycode
+        ) == ESC_KEYCODE
+        if is_esc:  # checked even while we are posting input: the stop must always work
+            if now - self._last_esc < 1.0:
+                self.stopped = True
+            self._last_esc = now
+        elif now < self.self_until:
+            return  # likely our own input echoing back
+        self.touched = now
 
     def touched_since(self, t: float) -> bool:
         return self.touched > t
@@ -408,17 +389,24 @@ class Stop(Exception):
     pass
 
 
-def run(task: str, model: str, live: bool, max_turns: int, effort: str) -> None:
+def start_guard() -> Guard:
+    guard = Guard()
+    if not guard.start():
+        sys.exit("Could not watch the keyboard (Esc-twice stop). Grant Accessibility and Input "
+                 "Monitoring to your terminal in System Settings > Privacy & Security. Refusing to run live.")
+    return guard
+
+
+def run(task: str, model: str, live: bool, max_turns: int, effort: str, guard: Guard | None = None) -> None:
     import anthropic
     import pyautogui
 
-    guard = None
     if live:
-        guard = Guard()
-        if not guard.start():
-            sys.exit("Could not watch the keyboard (Esc-twice stop). Grant Accessibility and Input "
-                     "Monitoring to your terminal in System Settings > Privacy & Security. Refusing to run live.")
+        guard = guard or start_guard()
+        guard.reset()
         print("Esc twice stops. Touching mouse/keyboard pauses.")
+    else:
+        guard = None
 
     client = anthropic.Anthropic()
     log = Log()
@@ -537,6 +525,8 @@ def main() -> None:
     src = ap.add_mutually_exclusive_group(required=True)
     src.add_argument("--text", help="what you want done")
     src.add_argument("--voice", action="store_true", help="say what you want done (local Whisper, audio stays on this Mac)")
+    src.add_argument("--listen", action="store_true",
+                     help="stay running: hold Right Option anywhere, speak, let go; repeat. Ctrl+C quits")
     ap.add_argument("--language", help="speech language: en, ne, hi, es, ... (default: detect)")
     ap.add_argument("--stt-model", default="base", help="Whisper size: tiny, base, small, medium (default base)")
     ap.add_argument("--live", action="store_true", help="post real mouse/keyboard input (default: dry-run)")
@@ -546,6 +536,10 @@ def main() -> None:
     a = ap.parse_args()
     if a.live and input("LIVE mode: real clicks and typing. Esc twice stops. Go? [y/N] ").lower() != "y":
         return
+    max_turns = a.max_turns or (15 if a.live else 1)
+    if a.listen:
+        listen_loop(a, max_turns)
+        return
     task = a.text
     if a.voice:
         import voice
@@ -554,8 +548,30 @@ def main() -> None:
         if not task:
             sys.exit("Heard nothing. Check Microphone access for your terminal in System Settings > Privacy & Security.")
         print(f'heard: "{shown(task)}"')
-    run(task, a.model, a.live, a.max_turns or (15 if a.live else 1), a.effort)
+    run(task, a.model, a.live, max_turns, a.effort)
 
+
+def listen_loop(a: argparse.Namespace, max_turns: int) -> None:
+    """Push-to-talk forever: each spoken request becomes one task."""
+    import voice
+
+    ptt = voice.PushToTalk()
+    if not ptt.start():
+        sys.exit("Could not watch the Right Option key. Grant Accessibility and Input Monitoring "
+                 "to your terminal in System Settings > Privacy & Security.")
+    guard = start_guard() if a.live else None
+    print(f"Sewak is listening ({'LIVE' if a.live else 'dry-run'}). Hold Right Option and speak. Ctrl+C quits.")
+    try:
+        while True:
+            task = voice.transcribe(ptt.record(), a.stt_model, a.language)
+            if not task:
+                print("   (heard nothing)")
+                continue
+            print(f'heard: "{shown(task)}"')
+            run(task, a.model, a.live, max_turns, a.effort, guard)
+            print("Hold Right Option for the next request.")
+    except KeyboardInterrupt:
+        print("\nbye")
 
 if __name__ == "__main__":
     main()

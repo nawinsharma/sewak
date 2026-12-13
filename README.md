@@ -14,7 +14,7 @@ few clicks and keystrokes, and does them while you watch.
 
 ## Status
 
-Early. macOS only (any language: non-ASCII text is typed as Unicode key events). Voice: press Enter to talk, local Whisper (hold-key push-to-talk is next).
+Early. macOS only (any language: non-ASCII text is typed as Unicode key events). Voice runs locally with Whisper.
 
 ## Run
 
@@ -29,6 +29,7 @@ uv run sewak.py --text "open Safari and search for weather"          # dry run
 uv run sewak.py --live --text "open Safari and search for weather"   # real input
 uv run sewak.py --voice                                              # talk instead of typing
 uv run sewak.py --voice --language ne                                # Nepali, Hindi (hi), ...
+uv run sewak.py --listen --live                                      # stay running: hold Right Option, speak, let go
 ```
 
 Voice is transcribed on your Mac by [faster-whisper](https://github.com/SYSTRAN/faster-whisper);
