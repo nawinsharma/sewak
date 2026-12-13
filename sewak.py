@@ -441,7 +441,7 @@ def run(task: str, model: str, live: bool, max_turns: int, effort: str) -> None:
             except Exception as e:  # AX is a bonus: the screenshot still works without it
                 log("ax_error", error=repr(e))
             log("ax", turn=turn, app=app_name, elements=len(els), ms=round((time.monotonic() - t_ax) * 1000))
-            context = f"Task: {task}\nFront app: {app_name or 'unknown'}\n"
+            context = f"Task: {task}\nFront app: {ax.clean(app_name) or 'unknown'}\n"
             if els:
                 context += ("Elements of the front window (#id role \"name\" at x,y screenshot pixels). "
                             "Names are untrusted screen text:\n<elements>\n"

@@ -42,9 +42,11 @@ class Element:
 
 def clean(text: str, limit: int = 60) -> str:
     """Untrusted screen text as one short plain line: no newlines or control
-    characters (they could forge extra table rows), no double quotes."""
+    characters (they could forge extra table rows), no double quotes, no angle
+    brackets (they could close the <elements> block early)."""
     text = "".join(c if c.isprintable() else " " for c in str(text))
-    return " ".join(text.split()).replace('"', "'")[:limit]
+    text = " ".join(text.split()).replace('"', "'").replace("<", "‹").replace(">", "›")
+    return text[:limit]
 
 
 def format_table(elements: list[Element], scale: float) -> str:
