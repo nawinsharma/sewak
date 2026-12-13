@@ -40,12 +40,19 @@ class Element:
         return self.x <= px <= self.x + self.w and self.y <= py <= self.y + self.h
 
 
+def clean(text: str, limit: int = 60) -> str:
+    """Untrusted screen text as one short plain line: no newlines or control
+    characters (they could forge extra table rows), no double quotes."""
+    text = "".join(c if c.isprintable() else " " for c in str(text))
+    return " ".join(text.split()).replace('"', "'")[:limit]
+
+
 def format_table(elements: list[Element], scale: float) -> str:
     """One line per element, centers in screenshot pixels (points / scale)."""
     lines = []
     for e in elements:
         cx, cy = e.center
-        name = e.name.replace('"', "'")
+        name = clean(e.name)
         lines.append(f'#{e.id} {e.role} "{name}" at {round(cx / scale)},{round(cy / scale)}')
     return "\n".join(lines)
 
@@ -130,14 +137,14 @@ def elements(max_nodes: int = 4000, max_elements: int = 150, budget_s: float = 0
         name = next((str(v) for a in ("AXTitle", "AXDescription", "AXPlaceholderValue")
                      if (v := _attr(el, a))), "")
         if role in TEXT_ROLES and (value := _attr(el, "AXValue")):
-            name = f"{name} value={str(value)[:30]!r}".strip()
+            name = f"{name} value='{clean(value, 30)}'".strip()
         if not name and role not in TEXT_ROLES:
             continue  # an unnamed button tells the model nothing the screenshot doesn't
         key = (role, name, round(p.x), round(p.y), round(s.width), round(s.height))
         if key in seen:
             continue
         seen.add(key)
-        found.append(Element(len(found) + 1, role.removeprefix("AX").lower(), name[:60],
+        found.append(Element(len(found) + 1, role.removeprefix("AX").lower(), clean(name),
                              p.x, p.y, s.width, s.height, el))
     return app_name, found
 
