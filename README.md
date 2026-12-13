@@ -14,7 +14,7 @@ few clicks and keystrokes, and does them while you watch.
 
 ## Status
 
-Early. macOS only, typed input only (any language: non-ASCII text is typed as Unicode key events). Voice input is next.
+Early. macOS only (any language: non-ASCII text is typed as Unicode key events). Voice: press Enter to talk, local Whisper (hold-key push-to-talk is next).
 
 ## Run
 
@@ -27,7 +27,13 @@ and **Input Monitoring** (System Settings > Privacy & Security), then restart it
 ```bash
 uv run sewak.py --text "open Safari and search for weather"          # dry run
 uv run sewak.py --live --text "open Safari and search for weather"   # real input
+uv run sewak.py --voice                                              # talk instead of typing
+uv run sewak.py --voice --language ne                                # Nepali, Hindi (hi), ...
 ```
+
+Voice is transcribed on your Mac by [faster-whisper](https://github.com/SYSTRAN/faster-whisper);
+the audio never leaves it. The first run downloads the model (~150 MB). Grant
+your terminal **Microphone** access.
 
 Options: `--model` (default `claude-opus-5-5`), `--effort low|medium|high`, `--max-turns N`.
 Each run logs timings to `runs/<time>.jsonl`.

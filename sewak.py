@@ -1,6 +1,7 @@
 # /// script
-# requires-python = ">=3.11"
-# dependencies = ["anthropic", "pyautogui", "pillow", "pyobjc-framework-ApplicationServices", "pyobjc-framework-Cocoa"]
+# requires-python = ">=3.11,<3.14"
+# dependencies = ["anthropic", "pyautogui", "pillow", "pyobjc-framework-ApplicationServices", "pyobjc-framework-Cocoa",
+#   "faster-whisper", "sounddevice", "numpy"]
 # ///
 """Sewak (सेवक, "one who serves"): screenshot -> Claude -> one command per line -> mouse/keyboard.
 
@@ -533,7 +534,11 @@ def run(task: str, model: str, live: bool, max_turns: int, effort: str) -> None:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--text", required=True, help="what you want done")
+    src = ap.add_mutually_exclusive_group(required=True)
+    src.add_argument("--text", help="what you want done")
+    src.add_argument("--voice", action="store_true", help="say what you want done (local Whisper, audio stays on this Mac)")
+    ap.add_argument("--language", help="speech language: en, ne, hi, es, ... (default: detect)")
+    ap.add_argument("--stt-model", default="base", help="Whisper size: tiny, base, small, medium (default base)")
     ap.add_argument("--live", action="store_true", help="post real mouse/keyboard input (default: dry-run)")
     ap.add_argument("--model", default="claude-opus-5-5")
     ap.add_argument("--effort", default="low", choices=["low", "medium", "high", "xhigh", "max"])
@@ -541,7 +546,15 @@ def main() -> None:
     a = ap.parse_args()
     if a.live and input("LIVE mode: real clicks and typing. Esc twice stops. Go? [y/N] ").lower() != "y":
         return
-    run(a.text, a.model, a.live, a.max_turns or (15 if a.live else 1), a.effort)
+    task = a.text
+    if a.voice:
+        import voice
+
+        task = voice.listen(a.stt_model, a.language)
+        if not task:
+            sys.exit("Heard nothing. Check Microphone access for your terminal in System Settings > Privacy & Security.")
+        print(f'heard: "{shown(task)}"')
+    run(task, a.model, a.live, a.max_turns or (15 if a.live else 1), a.effort)
 
 
 if __name__ == "__main__":
