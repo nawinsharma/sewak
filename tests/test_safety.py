@@ -29,6 +29,13 @@ def test_deny_phrase_split_across_commands():
     assert gate(parse_line('type "rf ~"'), typed_before="rm -") == "deny"
 
 
+def test_deny_phrase_spelled_with_key_presses():
+    assert g("press o") == "allow"
+    assert gate(parse_line("press o"), typed_before="sud") == "deny"
+    assert gate(parse_line("press f"), typed_before="rm -r") == "deny"
+    assert gate(parse_line("press space"), typed_before="hello") == "allow"
+
+
 def test_confirms_risky_text():
     for line in ('type "please send it"', 'type "a\\nb"', 'type "remove dust"', 'type "ls | head"'):
         assert g(line) == "confirm", line

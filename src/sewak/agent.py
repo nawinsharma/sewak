@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 import time
 from pathlib import Path
@@ -12,18 +13,27 @@ from .act import execute, release_all
 from .commands import parse_line
 from .guard import Guard, Stop, start_guard
 from .prompt import build_context, system_prompt
+from .safety import typed_chars
 from .screen import screenshot, to_jpeg_b64, wait_for_change
 
 RUNS_DIR = Path.home() / ".sewak" / "runs"
+KEEP_RUNS = 50
 
 
 class Log:
-    """One JSONL file per run with timings, for tuning latency."""
+    """One JSONL file per run with timings, for tuning latency.
+
+    Timings and verbs only: never the task or typed text. Private to the user
+    (0700 dir, 0600 files); only the newest KEEP_RUNS files are kept.
+    """
 
     def __init__(self) -> None:
-        RUNS_DIR.mkdir(parents=True, exist_ok=True)
+        RUNS_DIR.mkdir(parents=True, exist_ok=True, mode=0o700)
+        for old in sorted(RUNS_DIR.glob("*.jsonl"))[:-KEEP_RUNS + 1]:
+            old.unlink(missing_ok=True)
         self.path = RUNS_DIR / time.strftime("%Y%m%d-%H%M%S.jsonl")
-        self.f = self.path.open("a")
+        fd = os.open(self.path, os.O_CREAT | os.O_APPEND | os.O_WRONLY, 0o600)
+        self.f = os.fdopen(fd, "a")
 
     def __call__(self, type_: str, **fields) -> None:
         self.f.write(json.dumps({"t": round(time.time(), 3), "type": type_, **fields}) + "\n")
@@ -43,7 +53,7 @@ def run(task: str, model: str, live: bool, max_turns: int, effort: str, guard: G
 
     client = anthropic.Anthropic()
     log = Log()
-    log("start", task=task, model=model, live=live, effort=effort)
+    log("start", model=model, live=live, effort=effort)
     typed = ""  # all text typed this task, for the split-phrase deny check
     history: list[str] = []  # commands already run, as text (no old images: cheap)
     img = screenshot()
@@ -79,9 +89,9 @@ def run(task: str, model: str, live: bool, max_turns: int, effort: str, guard: G
                     return "paused"
                 t_line = time.monotonic() - t0
                 verdict = execute(cmd, scale, live, guard, typed, els)
-                if cmd.verb == "type" and verdict in ("ran", "dry"):
-                    typed = (typed + cmd.text)[-500:]
-                log("cmd", turn=turn, line=cmd.line, verdict=verdict,
+                if verdict in ("ran", "dry"):
+                    typed = (typed + typed_chars(cmd))[-500:]
+                log("cmd", turn=turn, verb=cmd.verb, chars=len(cmd.text), verdict=verdict,
                     at_ms=round(t_line * 1000), dispatch_ms=round((time.monotonic() - t0 - t_line) * 1000))
                 entry = cmd.line
                 if cmd.element is not None:  # ids change every turn: record what #N was

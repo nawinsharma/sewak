@@ -96,7 +96,8 @@ uv run --extra voice sewak --voice --language ne                      # Nepali, 
 | `--stt-model` | `base` | Whisper size: `tiny`, `base`, `small`, `medium` |
 
 Every run logs timings (time to first token, per-command dispatch, screen
-settle) to `~/.sewak/runs/<time>.jsonl`.
+settle) to `~/.sewak/runs/<time>.jsonl`: verbs and timings only, never your
+task or typed text; private to your user; the last 50 runs are kept.
 
 ## Safety
 

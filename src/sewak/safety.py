@@ -42,6 +42,20 @@ def normalize_keys(combo: str) -> list[str]:
     return sorted(keys, key=lambda k: 0 if k in MODIFIERS else 1)
 
 
+def typed_chars(cmd: Command) -> str:
+    """Text a command puts into the focused field: typed text, or a bare key like `press s`.
+
+    Lets the deny check see a phrase spelled out one key press at a time.
+    """
+    if cmd.verb == "type":
+        return cmd.text
+    if cmd.verb == "press":
+        keys = normalize_keys(cmd.text)
+        if len(keys) == 1 and (len(keys[0]) == 1 or keys[0] == "space"):
+            return " " if keys[0] == "space" else keys[0]
+    return ""
+
+
 def gate(cmd: Command, typed_before: str = "", target: str = "") -> str:
     """'deny' | 'confirm' | 'allow'.
 
@@ -58,6 +72,8 @@ def gate(cmd: Command, typed_before: str = "", target: str = "") -> str:
         if any(not c.isprintable() for c in cmd.text) or SHELL_META.search(cmd.text) or RISKY.search(cmd.text):
             return "confirm"
     if cmd.verb == "press":
+        if (ch := typed_chars(cmd)) and DENY.search(typed_before[-200:] + ch):
+            return "deny"
         keys = set(normalize_keys(cmd.text))
         if ENTER_KEYS & keys or DELETE_KEYS & keys or {"backspace", "command"} <= keys:
             return "confirm"

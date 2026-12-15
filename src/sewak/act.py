@@ -8,7 +8,7 @@ import time
 from . import ax
 from .commands import Command
 from .guard import Guard, Stop
-from .safety import gate, normalize_keys, shown
+from .safety import ENTER_KEYS, gate, normalize_keys, shown
 
 
 def execute(cmd: Command, scale: float, live: bool, guard: Guard | None = None, typed_before: str = "",
@@ -50,6 +50,8 @@ def execute(cmd: Command, scale: float, live: bool, guard: Guard | None = None, 
         print(f"  · {shown(cmd.line)}{where}" + ("  (would ask)" if verdict == "confirm" else ""))
         return "dry"
     if verdict == "confirm":
+        if cmd.verb == "press" and ENTER_KEYS & set(normalize_keys(cmd.text)) and typed_before:
+            print(f"     Enter would submit: …{shown(typed_before[-80:])}")
         ok = input(f"  ⚠️  confirm `{shown(cmd.line)}`? [y/N] ").strip().lower() == "y"
         if guard:
             guard.touched = 0.0  # typing the answer is not "touching" the task
