@@ -21,3 +21,12 @@ def test_denied_never_runs():
 def test_open_rejects_option_like_names():
     assert execute(parse_line('open "-n /bin/sh"'), 1.0, live=True) == "denied"
     assert execute(parse_line('open "Photo Booth"'), 1.0, live=False) == "dry"
+
+
+def test_stale_element_list_after_app_switch(monkeypatch):
+    from sewak import act
+
+    monkeypatch.setattr(act, "current_app", lambda fallback: "Terminal")
+    assert execute(parse_line("click #1"), 1.0, live=False, elements=ELEMENTS, app="Notes") == "invalid"
+    # either app being a terminal makes typing ask (dry-run shows "would ask", verdict stays dry)
+    assert execute(parse_line('type "ls"'), 1.0, live=False, app="Notes") == "dry"

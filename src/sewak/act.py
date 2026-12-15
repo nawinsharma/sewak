@@ -36,7 +36,13 @@ def execute(cmd: Command, scale: float, live: bool, guard: Guard | None = None, 
         print(f"  ✅ {shown(cmd.text)}")
         return "done"
     if cmd.verb in ("type", "press", "click", "double"):
-        app = current_app(app)  # the front app may have changed since the turn began
+        now = current_app(app)  # the front app may have changed since the element list was read
+        if app and now != app and el is not None:
+            if cmd.element is not None:
+                print(f"  ✗ front app changed ({shown(app)} -> {shown(now)}); element list is stale")
+                return "invalid"
+            el = None  # a pixel click no longer lands on the listed element
+        app = f"{app} {now}"  # the terminal rule applies if either app is a terminal
     verdict = gate(cmd, typed_before, el.name if el else "", app)
     if verdict == "deny":
         print(f"  ⛔ denied: {shown(cmd.line)}")
