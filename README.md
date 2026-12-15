@@ -18,41 +18,22 @@ next few clicks and keystrokes, and does them while you watch.
 
 ```mermaid
 flowchart LR
-    U([You]) -->|hold Right Option + speak<br/>or --text| V[Voice<br/>local Whisper]
-    V --> P
-    S[Screen<br/>screenshot] --> P
-    A[Accessibility<br/>numbered elements] --> P
-    W[Camera<br/>only with --camera] -.->|look| P
-    P[Claude<br/>writes one command per line] -->|each line as it streams| G{Safety gate}
-    G -->|allow| E[Executor<br/>AX press, mouse, keys]
-    G -->|confirm| C[Ask you y/N] -->|yes| E
-    G -->|deny| X[Blocked, model told]
-    E --> M[Your Mac]
-    M -->|wait until the screen<br/>changes and settles| S
-    U -.->|Esc twice: stop<br/>touch input: pause| E
+    You -->|voice or text| Claude
+    Screen -->|screenshot + buttons| Claude
+    Claude -->|one command per line| Gate{Safety gate}
+    Gate -->|allowed| Mac[Your Mac]
+    Mac -->|screen changes| Screen
 ```
-
-One turn, step by step:
 
 ```mermaid
 sequenceDiagram
-    participant Y as You
-    participant S as Sewak
-    participant C as Claude
-    participant M as Mac
-    Y->>S: "search for weather in Chrome"
-    S->>M: screenshot + read front window elements
-    S->>C: task, screenshot, element table, history
-    C-->>S: press cmd+space
-    S->>M: (gate: allow) press keys
-    C-->>S: type "Chrome"
-    S->>M: (gate: allow) type text
-    C-->>S: press return
-    S->>Y: confirm `press return`? [y/N]
-    Y->>S: y
-    S->>M: press Return
-    S->>M: wait for screen to change, next turn...
-    C-->>S: done "Weather results are open"
+    You->>Sewak: "search for weather in Chrome"
+    Sewak->>Claude: screenshot + buttons + task
+    Claude-->>Sewak: open "Google Chrome"
+    Claude-->>Sewak: type #3 "weather"
+    Claude-->>Sewak: press return
+    Sewak->>You: confirm press return? [y/N]
+    Claude-->>Sewak: done "Results are open"
 ```
 
 ## Install
