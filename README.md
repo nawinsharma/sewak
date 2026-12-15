@@ -8,6 +8,7 @@ next few clicks and keystrokes, and does them while you watch.
 
 - **Acts while the model is still writing.** Each command runs the moment its line is complete.
 - **Clicks what it can name.** Reads the front window's buttons and fields through Accessibility, so it says `click #7` instead of guessing pixels, and your pointer stays put.
+- **Instant for everyday requests.** "scroll down", "new tab", "go back", "zoom in", "open chrome", "open camera" run in about a millisecond with no model call.
 - **Works in any app.** Launches and drives whatever is on your Mac: Chrome, Photo Booth, Finder, Settings.
 - **Can see you, if you let it.** With `--camera`, "watch me, how many fingers am I holding up?" takes a webcam photo and answers.
 - **Voice that stays on your Mac.** Hold Right Option, speak, let go. Whisper transcribes locally.
@@ -107,6 +108,7 @@ src/sewak/
   agent.py      the loop: screenshot -> Claude -> stream-execute -> wait for screen
   prompt.py     system prompt and per-turn context
   commands.py   line grammar and lenient parser
+  instant.py    everyday requests with no model call
   safety.py     deny / confirm / allow gate, key normalization
   act.py        executor: AX press/focus, mouse, keyboard, Unicode typing
   ax.py         Accessibility element table of the front window
@@ -128,6 +130,5 @@ One feature or fix per commit; conventional commit messages (`feat:`, `fix:`, `f
 
 ## Status
 
-Early. macOS only. Next: instant commands with no model call ("scroll down",
-"new tab"), spoken replies, an on-screen cursor showing where Sewak will act,
+Early. macOS only. Next: spoken replies, an on-screen cursor showing where Sewak will act,
 then a menu-bar app.

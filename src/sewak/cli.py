@@ -13,7 +13,8 @@ from __future__ import annotations
 import argparse
 import sys
 
-from .agent import run
+from . import instant
+from .agent import run, run_instant
 from .guard import start_guard
 from .safety import shown
 
@@ -67,7 +68,15 @@ def main() -> None:
         if not task:
             sys.exit("Heard nothing. Check Microphone access for your terminal in System Settings > Privacy & Security.")
         print(f'heard: "{shown(task)}"')
-    run(task, a.model, a.live, max_turns, a.effort, camera=a.camera)
+    handle(task, a, max_turns)
+
+
+def handle(task: str, a: argparse.Namespace, max_turns: int, guard=None) -> None:
+    """Everyday requests run instantly; anything else, or an instant command that failed, goes to the model."""
+    cmds = instant.match(task)
+    if cmds and run_instant(cmds, a.live, guard):
+        return
+    run(task, a.model, a.live, max_turns, a.effort, guard, camera=a.camera)
 
 
 def listen_loop(a: argparse.Namespace, max_turns: int) -> None:
@@ -87,7 +96,7 @@ def listen_loop(a: argparse.Namespace, max_turns: int) -> None:
                 print("   (heard nothing)")
                 continue
             print(f'heard: "{shown(task)}"')
-            run(task, a.model, a.live, max_turns, a.effort, guard, camera=a.camera)
+            handle(task, a, max_turns, guard)
             print("Hold Right Option for the next request.")
     except KeyboardInterrupt:
         print("\nbye")

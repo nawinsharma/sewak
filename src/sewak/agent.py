@@ -40,6 +40,31 @@ class Log:
         self.f.flush()
 
 
+def run_instant(cmds: list, live: bool, guard: Guard | None = None) -> bool:
+    """Run instant commands with no model call. False if one failed (then ask the model)."""
+    if live:
+        guard = guard or start_guard()
+        guard.reset()
+    app = ""
+    try:
+        app = (ax.front_app() or (0, ""))[1]
+    except Exception:
+        pass  # no AX: the terminal rule just can't apply
+    t0 = time.monotonic()
+    try:
+        for cmd in cmds:
+            verdict = execute(cmd, 1.0, live, guard, app=app)
+            if verdict in ("invalid", "denied"):
+                return False
+    except Stop:
+        print("\n⏹  stopped")
+    finally:
+        if live:
+            release_all()
+    print(f"  ⚡ instant ({(time.monotonic() - t0) * 1000:.0f} ms, no model)")
+    return True
+
+
 MAX_LOOKS = 3  # camera turns do not count toward max_turns, up to this many
 
 

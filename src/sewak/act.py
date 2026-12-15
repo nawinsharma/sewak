@@ -18,7 +18,7 @@ def execute(cmd: Command, scale: float, live: bool, guard: Guard | None = None, 
     scale: screenshot pixels -> screen points. Dry-run prints and posts nothing.
     """
     elements = elements or []
-    p = [round(n * scale) for n in cmd.nums]
+    p = [round(n * scale) for n in cmd.nums] if cmd.verb in ("click", "double", "move", "drag") else []
     el = None
     if cmd.element is not None:
         el = next((e for e in elements if e.id == cmd.element), None)
