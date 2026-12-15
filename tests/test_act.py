@@ -16,3 +16,8 @@ def test_unknown_element_is_invalid():
 
 def test_denied_never_runs():
     assert execute(parse_line('type "sudo rm -rf /"'), 1.0, live=True) == "denied"
+
+
+def test_open_rejects_option_like_names():
+    assert execute(parse_line('open "-n /bin/sh"'), 1.0, live=True) == "invalid"
+    assert execute(parse_line('open "Photo Booth"'), 1.0, live=False) == "dry"

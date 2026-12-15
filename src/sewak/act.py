@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import subprocess
 import time
 
 from . import ax
@@ -38,6 +39,9 @@ def execute(cmd: Command, scale: float, live: bool, guard: Guard | None = None, 
     if verdict == "deny":
         print(f"  ⛔ denied: {shown(cmd.line)}")
         return "denied"
+    if cmd.verb == "open" and (not cmd.text or cmd.text.startswith("-") or len(cmd.text) > 80):
+        print(f"  ✗ bad app name: {shown(cmd.line)}")  # a leading - would be read as an option to `open`
+        return "invalid"
     if cmd.verb == "wait":
         if live:
             time.sleep(min(cmd.nums[0], 5000) / 1000)
@@ -79,6 +83,11 @@ def execute(cmd: Command, scale: float, live: bool, guard: Guard | None = None, 
             type_text(cmd.text, guard)
         elif cmd.verb == "press":
             pyautogui.hotkey(*normalize_keys(cmd.text))
+        elif cmd.verb == "open":
+            # argument list, no shell: the name is passed to `open -a` as one argument
+            if subprocess.run(["open", "-a", cmd.text], capture_output=True).returncode:
+                print(f"  ✗ no app named {shown(cmd.text)!r}")
+                return "invalid"
     finally:
         if guard:
             guard.self_until = time.monotonic() + 0.15  # let our last events drain
