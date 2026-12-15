@@ -37,12 +37,12 @@ sequenceDiagram
     participant S as Sewak
     participant C as Claude
     participant M as Mac
-    Y->>S: "search for weather in Safari"
+    Y->>S: "search for weather in Chrome"
     S->>M: screenshot + read front window elements
     S->>C: task, screenshot, element table, history
     C-->>S: press cmd+space
     S->>M: (gate: allow) press keys
-    C-->>S: type "Safari"
+    C-->>S: type "Chrome"
     S->>M: (gate: allow) type text
     C-->>S: press return
     S->>Y: confirm `press return`? [y/N]
@@ -59,7 +59,7 @@ macOS 14 or later, [uv](https://docs.astral.sh/uv/), and Claude credentials
 
 ```bash
 git clone https://github.com/nawinsharma/sewak && cd sewak
-uv run sewak --text "open Safari and search for weather"      # dry run: prints, clicks nothing
+uv run sewak --text "open Chrome and search for weather"      # dry run: prints, clicks nothing
 ```
 
 Or install the `sewak` command globally:
@@ -80,8 +80,8 @@ Grant your terminal these in **System Settings > Privacy & Security**, then rest
 ## Use
 
 ```bash
-uv run sewak --text "open Safari and search for weather"              # dry run
-uv run sewak --live --text "open Safari and search for weather"       # real input
+uv run sewak --text "open Chrome and search for weather"              # dry run
+uv run sewak --live --text "open Chrome and search for weather"       # real input
 uv run --extra voice sewak --voice                                    # say it (Enter to start/stop)
 uv run --extra voice sewak --listen --live                            # stay running: hold Right Option, speak
 uv run --extra voice sewak --voice --language ne                      # Nepali, Hindi (hi), Spanish (es), ...
