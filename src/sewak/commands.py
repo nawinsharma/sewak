@@ -60,4 +60,8 @@ def parse_line(line: str) -> Command | None:
         return Command(verb, nums, button=button, line=line.strip())
     if verb == "press":
         return Command(verb, [], text=args[0].lower(), line=line.strip()) if args else None
+    if verb == "type" and s[len(parts[0]):].lstrip()[:1] in ("'", '"'):
+        # quoted: type only the quoted text; small models add `at #3` / `into #3` after it
+        target = next((int(a[1:]) for a in args[1:] if re.fullmatch(r"#\d+", a)), None)
+        return Command(verb, [], text=args[0].replace("\\n", "\n"), element=target, line=line.strip()) if args else None
     return Command(verb, [], text=" ".join(args).replace("\\n", "\n"), line=line.strip())

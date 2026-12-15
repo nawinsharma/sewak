@@ -26,6 +26,14 @@ def test_element_commands():
     assert (t.element, t.text) == (4, "hello, world")
 
 
+def test_type_takes_only_the_quoted_text():
+    t = parse_line('type "London weather" at #1')
+    assert (t.text, t.element) == ("London weather", 1)
+    assert parse_line('type "a" into #3').element == 3
+    assert parse_line('type "a" "b"').text == "a"
+    assert parse_line("type hello world").text == "hello world"  # unquoted: the whole rest
+
+
 def test_rejects_prose_and_garbage():
     for line in ("I will click the button", "click 10", "click a b", "", "type #4", "click #x"):
         assert parse_line(line) is None, line

@@ -11,6 +11,7 @@ next few clicks and keystrokes, and does them while you watch.
 - **Instant for everyday requests.** "scroll down", "new tab", "go back", "zoom in", "open chrome", "open camera" run in about a millisecond with no model call.
 - **Works in any app.** Launches and drives whatever is on your Mac: Chrome, Photo Booth, Finder, Settings.
 - **Can see you, if you let it.** With `--camera`, "watch me, how many fingers am I holding up?" takes a webcam photo and answers.
+- **Any model.** Claude, OpenAI, Gemini, or a local model on your Mac through Ollama or LM Studio.
 - **Voice that stays on your Mac.** Hold Right Option, speak, let go. Whisper transcribes locally.
 - **Safe by default.** Dry-run unless you pass `--live`; asks before sending, deleting, paying or pressing Enter; never types dangerous shell commands.
 - **You stay in charge.** Esc twice stops everything; touch the mouse or keyboard and it pauses.
@@ -79,7 +80,8 @@ uv run --extra voice --extra camera sewak --listen --live --camera    # everythi
 |---|---|---|
 | `--live` | off | post real mouse and keyboard input |
 | `--camera` | off | allow webcam photos when a task needs to see you; asks before every photo (photos go to Claude) |
-| `--model` | `claude-opus-5-5` | any Claude model |
+| `--model` | `claude-opus-5-5` | see [Models](#models) |
+| `--base-url` | | server URL for `local:` or another OpenAI-compatible endpoint |
 | `--effort` | `low` | `low` … `max`; higher is slower and smarter |
 | `--max-turns` | 15 live, 1 dry | turns before giving up |
 | `--stt-model` | `base` | Whisper size: `tiny`, `base`, `small`, `medium` |
@@ -87,6 +89,25 @@ uv run --extra voice --extra camera sewak --listen --live --camera    # everythi
 Every run logs timings (time to first token, per-command dispatch, screen
 settle) to `~/.sewak/runs/<time>.jsonl`: verbs and timings only, never your
 task or typed text; private to your user; the last 50 runs are kept.
+
+## Models
+
+| Provider | `--model` | Needs |
+|---|---|---|
+| Claude (default) | `claude-opus-5-5`, `claude-sonnet-5-5`, ... | `ant auth login` or `ANTHROPIC_API_KEY` |
+| OpenAI | `openai:<model>` | `OPENAI_API_KEY` |
+| Gemini | `gemini:<model>` | `GEMINI_API_KEY` (or `GOOGLE_API_KEY`) |
+| Ollama (local) | `ollama:<model>`, e.g. `ollama:qwen2.5vl:3b` | `ollama serve` and `ollama pull <model>` |
+| LM Studio / vLLM (local) | `local:<model>` | server running; `--base-url` if not `localhost:1234` |
+
+The model must accept images. Local models keep screenshots on your Mac; small
+ones are less accurate, so the element list (`click #N`) matters even more.
+
+```bash
+uv run sewak --model ollama:qwen2.5vl:3b --text "open chrome and search for weather"
+uv run sewak --model gemini:<model> --text "..."
+uv run sewak --model local:<model> --base-url http://localhost:1234/v1 --text "..."
+```
 
 ## Safety
 
@@ -107,6 +128,7 @@ src/sewak/
   cli.py        command line: --text, --voice, --listen
   agent.py      the loop: screenshot -> Claude -> stream-execute -> wait for screen
   prompt.py     system prompt and per-turn context
+  providers.py  Claude, OpenAI, Gemini, Ollama, LM Studio behind one streaming call
   commands.py   line grammar and lenient parser
   instant.py    everyday requests with no model call
   safety.py     deny / confirm / allow gate, key normalization
@@ -123,7 +145,7 @@ tests/          one test file per module, no macOS needed
 ## Develop
 
 ```bash
-uv run pytest            # 21 tests, run anywhere (macOS calls are lazy-imported)
+uv run pytest            # 39 tests, run anywhere (macOS calls are lazy-imported)
 ```
 
 One feature or fix per commit; conventional commit messages (`feat:`, `fix:`, `fix(security):`).

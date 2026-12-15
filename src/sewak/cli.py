@@ -13,7 +13,7 @@ from __future__ import annotations
 import argparse
 import sys
 
-from . import instant
+from . import instant, providers
 from .agent import run, run_instant
 from .guard import start_guard
 from .safety import shown
@@ -46,7 +46,9 @@ def main() -> None:
     ap.add_argument("--live", action="store_true", help="post real mouse/keyboard input (default: dry-run)")
     ap.add_argument("--camera", action="store_true",
                     help="let Sewak take webcam photos when a task needs to see you (photos go to the model)")
-    ap.add_argument("--model", default="claude-opus-5-5")
+    ap.add_argument("--model", default="claude-opus-5-5",
+                    help="claude-opus-5-5 (default), openai:<model>, gemini:<model>, ollama:<model>, local:<model>")
+    ap.add_argument("--base-url", help="server URL for local:<model> or a custom OpenAI-compatible endpoint")
     ap.add_argument("--effort", default="low", choices=["low", "medium", "high", "xhigh", "max"])
     ap.add_argument("--max-turns", type=int, help="default 15 live, 1 dry-run (nothing changes in a dry run)")
     a = ap.parse_args()
@@ -76,7 +78,10 @@ def handle(task: str, a: argparse.Namespace, max_turns: int, guard=None) -> None
     cmds = instant.match(task)
     if cmds and run_instant(cmds, a.live, guard):
         return
-    run(task, a.model, a.live, max_turns, a.effort, guard, camera=a.camera)
+    try:
+        run(task, a.model, a.live, max_turns, a.effort, guard, camera=a.camera, base_url=a.base_url)
+    except providers.ProviderError as e:
+        sys.exit(str(e))
 
 
 def listen_loop(a: argparse.Namespace, max_turns: int) -> None:

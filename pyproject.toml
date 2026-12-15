@@ -6,6 +6,7 @@ readme = "README.md"
 requires-python = ">=3.11,<3.14"
 dependencies = [
     "anthropic",
+    "openai",
     "pillow",
     "pyautogui",
     "pyobjc-framework-ApplicationServices; sys_platform == 'darwin'",

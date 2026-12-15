@@ -8,7 +8,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import ax
+from . import ax, providers
 from .act import execute, release_all
 from .commands import parse_line
 from .guard import Guard, Stop, start_guard
@@ -69,8 +69,7 @@ MAX_LOOKS = 3  # camera turns do not count toward max_turns, up to this many
 
 
 def run(task: str, model: str, live: bool, max_turns: int, effort: str, guard: Guard | None = None,
-        camera: bool = False) -> None:
-    import anthropic
+        camera: bool = False, base_url: str | None = None) -> None:
     import pyautogui
 
     if live:
@@ -80,7 +79,6 @@ def run(task: str, model: str, live: bool, max_turns: int, effort: str, guard: G
     else:
         guard = None
 
-    client = anthropic.Anthropic()
     log = Log()
     log("start", model=model, live=live, effort=effort)
     typed = ""  # all text typed this task, for the split-phrase deny check
@@ -166,27 +164,16 @@ def run(task: str, model: str, live: bool, max_turns: int, effort: str, guard: G
                 log("cmd", turn=turn, verb="look", verdict="ran")
                 return "look"
 
-            content = [
-                {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": to_jpeg_b64(img)}},
-            ]
+            parts: list[providers.Part] = [("image", to_jpeg_b64(img))]
             if photo is not None:  # camera photo from the last turn's look, shown once
-                content += [
-                    {"type": "text", "text": "Camera photo, taken just now (the screenshot follows above):"},
-                    {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": to_jpeg_b64(photo)}},
-                ]
+                parts += [("text", "Camera photo, taken just now (the screenshot is above):"),
+                          ("image", to_jpeg_b64(photo))]
                 photo = None
-            content.append({"type": "text", "text": context})
+            parts.append(("text", context))
 
-            with client.beta.messages.stream(
-                model=model,
-                max_tokens=4000,
-                system=system_prompt(img.width, img.height),
-                output_config={"effort": effort},
-                betas=["server-side-fallback-2026-07-01"],
-                fallbacks="default",
-                messages=[{"role": "user", "content": content}],
-            ) as stream:
-                for delta in stream.text_stream:  # stream-execute: each line runs as soon as it's complete
+            reply = providers.stream(model, system_prompt(img.width, img.height), parts, effort, base_url)
+            try:
+                for delta in reply:  # stream-execute: each line runs as soon as it's complete
                     if guard and guard.stopped:
                         raise Stop
                     if first_token is None:
@@ -197,10 +184,12 @@ def run(task: str, model: str, live: bool, max_turns: int, effort: str, guard: G
                         outcome = handle(line)
                     if outcome:
                         break
-                if outcome is None and buf.strip():
-                    outcome = handle(buf)
-                if outcome is None and stream.get_final_message().stop_reason == "refusal":
-                    sys.exit("model refused the request")
+            except providers.Refused:
+                sys.exit("The model refused the request.")
+            finally:
+                reply.close()  # stop generating once we have what we need
+            if outcome is None and buf.strip():
+                outcome = handle(buf)
 
             total = time.monotonic() - t0
             log("turn", turn=turn, first_token_ms=round((first_token or 0) * 1000),

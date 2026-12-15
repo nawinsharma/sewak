@@ -6,10 +6,11 @@ from . import ax
 
 SYSTEM = """You are Sewak. You operate a macOS computer for the user by writing command lines. Each line runs the moment you finish it.
 
-Reply with command lines ONLY, one per line, no prose, no markdown.
+Reply with command lines ONLY: exactly one command per line, never several on one line, no prose, no markdown.
 
 Commands (X Y are pixels in the attached screenshot, origin top-left, size {w}x{h}):
-click #N | double #N      (act on element N of the element list: PREFER this when the target is listed)
+click #N                  (click element N of the element list: PREFER this when the target is listed)
+double #N                 (double-click element N)
 type #N "text"            (focus element N, then type)
 click X Y [right]
 double X Y
