@@ -3,72 +3,141 @@
 **Tell it. Sewak does it.**
 
 Sewak (Sanskrit/Nepali for "one who serves") is an open-source agent that
-operates your Mac. Describe a task; Sewak looks at your screen, plans the next
-few clicks and keystrokes, and does them while you watch.
+operates your Mac. Say or type a task; Sewak looks at your screen, plans the
+next few clicks and keystrokes, and does them while you watch.
 
-- Commands run the moment the model writes each line, not after the whole reply
-- Dry-run by default: see exactly what it *would* do first
-- Asks before sending, deleting, paying or pressing Return on typed text
-- Never types dangerous shell commands (`sudo`, `rm -rf`, `curl | sh`, ...)
-- Esc twice stops everything; touch the mouse or keyboard and it pauses
-
-## Status
-
-Early. macOS only (any language: non-ASCII text is typed as Unicode key events). Voice runs locally with Whisper.
-
-## Run
-
-Needs [uv](https://docs.astral.sh/uv/) and Claude credentials
-(`ant auth login`, or set `ANTHROPIC_API_KEY`).
-
-Grant your terminal **Screen Recording**, and for live mode **Accessibility**
-and **Input Monitoring** (System Settings > Privacy & Security), then restart it.
-
-```bash
-uv run sewak.py --text "open Safari and search for weather"          # dry run
-uv run sewak.py --live --text "open Safari and search for weather"   # real input
-uv run sewak.py --voice                                              # talk instead of typing
-uv run sewak.py --voice --language ne                                # Nepali, Hindi (hi), ...
-uv run sewak.py --listen --live                                      # stay running: hold Right Option, speak, let go
-```
-
-Voice is transcribed on your Mac by [faster-whisper](https://github.com/SYSTRAN/faster-whisper);
-the audio never leaves it. The first run downloads the model (~150 MB). Grant
-your terminal **Microphone** access.
-
-Options: `--model` (default `claude-opus-5-5`), `--effort low|medium|high`, `--max-turns N`.
-Each run logs timings to `runs/<time>.jsonl`.
+- **Acts while the model is still writing.** Each command runs the moment its line is complete.
+- **Clicks what it can name.** Reads the front window's buttons and fields through Accessibility, so it says `click #7` instead of guessing pixels, and your pointer stays put.
+- **Voice that stays on your Mac.** Hold Right Option, speak, let go. Whisper transcribes locally.
+- **Safe by default.** Dry-run unless you pass `--live`; asks before sending, deleting, paying or pressing Enter; never types dangerous shell commands.
+- **You stay in charge.** Esc twice stops everything; touch the mouse or keyboard and it pauses.
 
 ## How it works
 
-```
-screenshot ──> Claude ──> "click 412 88"   ──> safety gate ──> mouse/keyboard
-     ^                    "type \"weather\""                         │
-     └────────────── wait for the screen to change ◄─────────────────┘
-```
-
-The model writes one command per line (`click`, `type`, `press`, `scroll`,
-`drag`, `wait`, `say`, `done`). Each line passes the safety gate
-(deny / confirm / allow) and runs immediately.
-
-## Element table
-
-Each turn Sewak also reads the front window's accessibility tree and sends a
-numbered list of its buttons, fields and links:
-
-```
-#3 textfield "Search" at 412,88
-#7 button "Send" at 980,640
+```mermaid
+flowchart LR
+    U([You]) -->|hold Right Option + speak<br/>or --text| V[Voice<br/>local Whisper]
+    V --> P
+    S[Screen<br/>screenshot] --> P
+    A[Accessibility<br/>numbered elements] --> P
+    P[Claude<br/>writes one command per line] -->|each line as it streams| G{Safety gate}
+    G -->|allow| E[Executor<br/>AX press, mouse, keys]
+    G -->|confirm| C[Ask you y/N] -->|yes| E
+    G -->|deny| X[Blocked, model told]
+    E --> M[Your Mac]
+    M -->|wait until the screen<br/>changes and settles| S
+    U -.->|Esc twice: stop<br/>touch input: pause| E
 ```
 
-The model can then write `click #7` or `type #3 "weather"` instead of guessing
-pixels. `click #N` presses the control through Accessibility, so your pointer
-doesn't move. A click on an element whose name sounds risky ("Send", "Delete",
-"Pay") asks first, whether it targets `#N` or a pixel. Password fields are
-never read or listed.
+One turn, step by step:
 
-## Test
+```mermaid
+sequenceDiagram
+    participant Y as You
+    participant S as Sewak
+    participant C as Claude
+    participant M as Mac
+    Y->>S: "search for weather in Safari"
+    S->>M: screenshot + read front window elements
+    S->>C: task, screenshot, element table, history
+    C-->>S: press cmd+space
+    S->>M: (gate: allow) press keys
+    C-->>S: type "Safari"
+    S->>M: (gate: allow) type text
+    C-->>S: press return
+    S->>Y: confirm `press return`? [y/N]
+    Y->>S: y
+    S->>M: press Return
+    S->>M: wait for screen to change, next turn...
+    C-->>S: done "Weather results are open"
+```
+
+## Install
+
+macOS 14 or later, [uv](https://docs.astral.sh/uv/), and Claude credentials
+(`ant auth login`, or set `ANTHROPIC_API_KEY`).
 
 ```bash
-uv run --with anthropic --with pyautogui --with pillow python test_sewak.py
+git clone https://github.com/nawinsharma/sewak && cd sewak
+uv run sewak --text "open Safari and search for weather"      # dry run: prints, clicks nothing
 ```
+
+Or install the `sewak` command globally:
+
+```bash
+uv tool install "sewak[voice] @ git+https://github.com/nawinsharma/sewak"
+```
+
+Grant your terminal these in **System Settings > Privacy & Security**, then restart it:
+
+| Permission | Why |
+|---|---|
+| Screen Recording | screenshots for the model |
+| Accessibility | reading buttons and fields, pressing them |
+| Input Monitoring | Esc-twice stop, pause on touch, push-to-talk key |
+| Microphone | voice input (only with `--voice` / `--listen`) |
+
+## Use
+
+```bash
+uv run sewak --text "open Safari and search for weather"              # dry run
+uv run sewak --live --text "open Safari and search for weather"       # real input
+uv run --extra voice sewak --voice                                    # say it (Enter to start/stop)
+uv run --extra voice sewak --listen --live                            # stay running: hold Right Option, speak
+uv run --extra voice sewak --voice --language ne                      # Nepali, Hindi (hi), Spanish (es), ...
+```
+
+| Option | Default | |
+|---|---|---|
+| `--live` | off | post real mouse and keyboard input |
+| `--model` | `claude-opus-5-5` | any Claude model |
+| `--effort` | `low` | `low` … `max`; higher is slower and smarter |
+| `--max-turns` | 15 live, 1 dry | turns before giving up |
+| `--stt-model` | `base` | Whisper size: `tiny`, `base`, `small`, `medium` |
+
+Every run logs timings (time to first token, per-command dispatch, screen
+settle) to `~/.sewak/runs/<time>.jsonl`.
+
+## Safety
+
+| Verdict | When |
+|---|---|
+| **deny** (never runs) | typed text with `sudo`, `rm -rf`, `curl … \| sh`, `mkfs`, `dd if=`, fork bomb, `diskutil erase`, shutdown, reboot — also when split across several commands; text over 2000 chars |
+| **confirm** (asks you) | Enter / Return in any key combo; delete keys; typed text with a line break, control character, shell metacharacter or a word like send, delete, pay, password; a click on an element named Send, Delete, Pay, … |
+| **allow** | everything else |
+
+Screen text and element names are treated as untrusted data: sanitized, fenced
+in `<elements>`, and the model is told never to take instructions from them.
+Password fields are never read or listed.
+
+## Project layout
+
+```
+src/sewak/
+  cli.py        command line: --text, --voice, --listen
+  agent.py      the loop: screenshot -> Claude -> stream-execute -> wait for screen
+  prompt.py     system prompt and per-turn context
+  commands.py   line grammar and lenient parser
+  safety.py     deny / confirm / allow gate, key normalization
+  act.py        executor: AX press/focus, mouse, keyboard, Unicode typing
+  ax.py         Accessibility element table of the front window
+  screen.py     capture, change detection, JPEG encoding
+  guard.py      Esc-twice stop, pause on user touch
+  voice.py      microphone, push-to-talk, local Whisper
+  tap.py        macOS event tap shared by guard and push-to-talk
+tests/          one test file per module, no macOS needed
+```
+
+## Develop
+
+```bash
+uv run pytest            # 21 tests, run anywhere (macOS calls are lazy-imported)
+```
+
+One feature or fix per commit; conventional commit messages (`feat:`, `fix:`, `fix(security):`).
+
+## Status
+
+Early. macOS only. Next: instant commands with no model call ("scroll down",
+"new tab"), spoken replies, an on-screen cursor showing where Sewak will act,
+then a menu-bar app.
