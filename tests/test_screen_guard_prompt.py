@@ -25,3 +25,8 @@ def test_context_wraps_elements_and_caps_history():
     assert "<elements>\n#1 button \"Go\" at 5,5\n</elements>" in ctx
     assert "click 20 0" in ctx and "click 19 0" not in ctx  # last 30 commands only
     assert ctx.count("click ") == 30
+
+
+def test_context_says_when_camera_is_off():
+    assert "Camera: off" in build_context("watch me", "Finder", [], 1.0, [])
+    assert "Camera: off" not in build_context("watch me", "Finder", [], 1.0, [], camera=True)

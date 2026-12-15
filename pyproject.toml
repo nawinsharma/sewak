@@ -15,6 +15,7 @@ dependencies = [
 
 [project.optional-dependencies]
 voice = ["faster-whisper", "sounddevice", "numpy"]
+camera = ["opencv-python-headless"]
 
 [project.scripts]
 sewak = "sewak.cli:main"

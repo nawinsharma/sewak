@@ -3,7 +3,7 @@
     click #N | double #N | type #N "text"     act on element N of the AX table
     click X Y [right] | double X Y | move X Y | drag X1 Y1 X2 Y2
     scroll DY | type "text" | press KEY[+KEY] | wait MS | open "App"
-    say "message" | done "summary"
+    say "message" | done "summary" | look        (look: webcam photo, next turn)
 
 Models write bullets, numbering, backticks, click(10, 20) and smart quotes;
 all are accepted. Prose lines return None and are ignored.
@@ -15,7 +15,7 @@ import re
 import shlex
 from dataclasses import dataclass
 
-VERBS = {"click", "double", "move", "drag", "scroll", "type", "press", "wait", "say", "done", "open"}
+VERBS = {"click", "double", "move", "drag", "scroll", "type", "press", "wait", "say", "done", "open", "look"}
 NUM_ARGS = {"click": 2, "double": 2, "move": 2, "drag": 4, "scroll": 1, "wait": 1}
 
 

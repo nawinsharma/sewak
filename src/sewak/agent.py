@@ -40,7 +40,11 @@ class Log:
         self.f.flush()
 
 
-def run(task: str, model: str, live: bool, max_turns: int, effort: str, guard: Guard | None = None) -> None:
+MAX_LOOKS = 3  # camera turns do not count toward max_turns, up to this many
+
+
+def run(task: str, model: str, live: bool, max_turns: int, effort: str, guard: Guard | None = None,
+        camera: bool = False) -> None:
     import anthropic
     import pyautogui
 
@@ -57,9 +61,13 @@ def run(task: str, model: str, live: bool, max_turns: int, effort: str, guard: G
     typed = ""  # all text typed this task, for the split-phrase deny check
     history: list[str] = []  # commands already run, as text (no old images: cheap)
     img = screenshot()
+    photo = None  # webcam frame for the next turn, after a look
+    looks = 0
 
     try:
-        for turn in range(1, max_turns + 1):
+        turn = 0
+        while turn < max_turns + looks:
+            turn += 1
             if guard:
                 guard.wait_quiet()
                 if guard.stopped:
@@ -72,11 +80,11 @@ def run(task: str, model: str, live: bool, max_turns: int, effort: str, guard: G
             except Exception as e:  # AX is a bonus: the screenshot still works without it
                 log("ax_error", error=repr(e))
             log("ax", turn=turn, app=app_name, elements=len(els), ms=round((time.monotonic() - t_ax) * 1000))
-            context = build_context(task, app_name, els, scale, history)
+            context = build_context(task, app_name, els, scale, history, camera)
             print(f"turn {turn}")
             t0 = time.monotonic()
             first_token = None
-            buf, outcome = "", None  # outcome: None | "done" | "paused"
+            buf, outcome = "", None  # outcome: None | "done" | "paused" | "look"
 
             def handle(line: str) -> str | None:
                 nonlocal typed
@@ -87,6 +95,8 @@ def run(task: str, model: str, live: bool, max_turns: int, effort: str, guard: G
                     raise Stop
                 if guard and guard.touched_since(t0):
                     return "paused"
+                if cmd.verb == "look":
+                    return take_photo()
                 t_line = time.monotonic() - t0
                 verdict = execute(cmd, scale, live, guard, typed, els)
                 if verdict in ("ran", "dry"):
@@ -103,6 +113,38 @@ def run(task: str, model: str, live: bool, max_turns: int, effort: str, guard: G
                     history.append(f"{entry}   <- {verdict.upper()}, do something else")
                 return "done" if verdict == "done" else None
 
+            def take_photo() -> str | None:
+                nonlocal photo, looks
+                if not camera:
+                    print("  📷 camera is off (start with --camera)")
+                    history.append("look   <- camera is OFF: tell the user to start Sewak with --camera")
+                    return None
+                if looks >= MAX_LOOKS:
+                    history.append("look   <- photo limit reached for this task")
+                    return None
+                from .camera import snapshot
+
+                print("  📷 taking a camera photo")
+                photo = snapshot()
+                if photo is None:
+                    history.append("look   <- camera unavailable (Camera permission for the terminal?)")
+                    return None
+                looks += 1
+                history.append("look   [camera photo attached this turn]")
+                log("cmd", turn=turn, verb="look", verdict="ran")
+                return "look"
+
+            content = [
+                {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": to_jpeg_b64(img)}},
+            ]
+            if photo is not None:  # camera photo from the last turn's look, shown once
+                content += [
+                    {"type": "text", "text": "Camera photo, taken just now (the screenshot follows above):"},
+                    {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": to_jpeg_b64(photo)}},
+                ]
+                photo = None
+            content.append({"type": "text", "text": context})
+
             with client.beta.messages.stream(
                 model=model,
                 max_tokens=4000,
@@ -110,13 +152,7 @@ def run(task: str, model: str, live: bool, max_turns: int, effort: str, guard: G
                 output_config={"effort": effort},
                 betas=["server-side-fallback-2026-07-01"],
                 fallbacks="default",
-                messages=[{
-                    "role": "user",
-                    "content": [
-                        {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": to_jpeg_b64(img)}},
-                        {"type": "text", "text": context},
-                    ],
-                }],
+                messages=[{"role": "user", "content": content}],
             ) as stream:
                 for delta in stream.text_stream:  # stream-execute: each line runs as soon as it's complete
                     if guard and guard.stopped:
@@ -146,7 +182,7 @@ def run(task: str, model: str, live: bool, max_turns: int, effort: str, guard: G
             t1 = time.monotonic()
             img = wait_for_change(img) if live else screenshot()
             log("settle", turn=turn, ms=round((time.monotonic() - t1) * 1000))
-        print(f"stopped after {max_turns} turns")
+        print(f"stopped after {turn} turns")
     except (Stop, KeyboardInterrupt):
         print("\n⏹  stopped")
         log("stop", reason="esc" if guard and guard.stopped else "ctrl-c")

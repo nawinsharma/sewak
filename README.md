@@ -8,6 +8,8 @@ next few clicks and keystrokes, and does them while you watch.
 
 - **Acts while the model is still writing.** Each command runs the moment its line is complete.
 - **Clicks what it can name.** Reads the front window's buttons and fields through Accessibility, so it says `click #7` instead of guessing pixels, and your pointer stays put.
+- **Works in any app.** Launches and drives whatever is on your Mac: Chrome, Photo Booth, Finder, Settings.
+- **Can see you, if you let it.** With `--camera`, "watch me, how many fingers am I holding up?" takes a webcam photo and answers.
 - **Voice that stays on your Mac.** Hold Right Option, speak, let go. Whisper transcribes locally.
 - **Safe by default.** Dry-run unless you pass `--live`; asks before sending, deleting, paying or pressing Enter; never types dangerous shell commands.
 - **You stay in charge.** Esc twice stops everything; touch the mouse or keyboard and it pauses.
@@ -20,6 +22,7 @@ flowchart LR
     V --> P
     S[Screen<br/>screenshot] --> P
     A[Accessibility<br/>numbered elements] --> P
+    W[Camera<br/>only with --camera] -.->|look| P
     P[Claude<br/>writes one command per line] -->|each line as it streams| G{Safety gate}
     G -->|allow| E[Executor<br/>AX press, mouse, keys]
     G -->|confirm| C[Ask you y/N] -->|yes| E
@@ -65,7 +68,7 @@ uv run sewak --text "open Chrome and search for weather"      # dry run: prints,
 Or install the `sewak` command globally:
 
 ```bash
-uv tool install "sewak[voice] @ git+https://github.com/nawinsharma/sewak"
+uv tool install "sewak[voice,camera] @ git+https://github.com/nawinsharma/sewak"
 ```
 
 Grant your terminal these in **System Settings > Privacy & Security**, then restart it:
@@ -76,6 +79,7 @@ Grant your terminal these in **System Settings > Privacy & Security**, then rest
 | Accessibility | reading buttons and fields, pressing them |
 | Input Monitoring | Esc-twice stop, pause on touch, push-to-talk key |
 | Microphone | voice input (only with `--voice` / `--listen`) |
+| Camera | webcam photos (only with `--camera`) |
 
 ## Use
 
@@ -85,11 +89,14 @@ uv run sewak --live --text "open Chrome and search for weather"       # real inp
 uv run --extra voice sewak --voice                                    # say it (Enter to start/stop)
 uv run --extra voice sewak --listen --live                            # stay running: hold Right Option, speak
 uv run --extra voice sewak --voice --language ne                      # Nepali, Hindi (hi), Spanish (es), ...
+uv run --extra camera sewak --camera --text "how many fingers am I holding up?"
+uv run --extra voice --extra camera sewak --listen --live --camera    # everything
 ```
 
 | Option | Default | |
 |---|---|---|
 | `--live` | off | post real mouse and keyboard input |
+| `--camera` | off | allow webcam photos when a task needs to see you (photos go to Claude) |
 | `--model` | `claude-opus-5-5` | any Claude model |
 | `--effort` | `low` | `low` … `max`; higher is slower and smarter |
 | `--max-turns` | 15 live, 1 dry | turns before giving up |
@@ -125,6 +132,7 @@ src/sewak/
   screen.py     capture, change detection, JPEG encoding
   guard.py      Esc-twice stop, pause on user touch
   voice.py      microphone, push-to-talk, local Whisper
+  camera.py     webcam snapshot for look (opt-in with --camera)
   tap.py        macOS event tap shared by guard and push-to-talk
 tests/          one test file per module, no macOS needed
 ```

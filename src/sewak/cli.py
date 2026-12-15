@@ -26,6 +26,13 @@ def need_voice() -> None:
         sys.exit('Voice needs the voice extra: uv run --extra voice sewak ...  (or pip install "sewak[voice]")')
 
 
+def need_camera() -> None:
+    try:
+        import cv2  # noqa: F401
+    except ImportError:
+        sys.exit('Camera needs the camera extra: uv run --extra camera sewak ...  (or pip install "sewak[camera]")')
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(prog="sewak", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     src = ap.add_mutually_exclusive_group(required=True)
@@ -36,12 +43,16 @@ def main() -> None:
     ap.add_argument("--language", help="speech language: en, ne, hi, es, ... (default: detect)")
     ap.add_argument("--stt-model", default="base", help="Whisper size: tiny, base, small, medium (default base)")
     ap.add_argument("--live", action="store_true", help="post real mouse/keyboard input (default: dry-run)")
+    ap.add_argument("--camera", action="store_true",
+                    help="let Sewak take webcam photos when a task needs to see you (photos go to the model)")
     ap.add_argument("--model", default="claude-opus-5-5")
     ap.add_argument("--effort", default="low", choices=["low", "medium", "high", "xhigh", "max"])
     ap.add_argument("--max-turns", type=int, help="default 15 live, 1 dry-run (nothing changes in a dry run)")
     a = ap.parse_args()
     if a.voice or a.listen:
         need_voice()
+    if a.camera:
+        need_camera()
     if a.live and input("LIVE mode: real clicks and typing. Esc twice stops. Go? [y/N] ").lower() != "y":
         return
     max_turns = a.max_turns or (15 if a.live else 1)
@@ -56,7 +67,7 @@ def main() -> None:
         if not task:
             sys.exit("Heard nothing. Check Microphone access for your terminal in System Settings > Privacy & Security.")
         print(f'heard: "{shown(task)}"')
-    run(task, a.model, a.live, max_turns, a.effort)
+    run(task, a.model, a.live, max_turns, a.effort, camera=a.camera)
 
 
 def listen_loop(a: argparse.Namespace, max_turns: int) -> None:
@@ -76,7 +87,7 @@ def listen_loop(a: argparse.Namespace, max_turns: int) -> None:
                 print("   (heard nothing)")
                 continue
             print(f'heard: "{shown(task)}"')
-            run(task, a.model, a.live, max_turns, a.effort, guard)
+            run(task, a.model, a.live, max_turns, a.effort, guard, camera=a.camera)
             print("Hold Right Option for the next request.")
     except KeyboardInterrupt:
         print("\nbye")

@@ -15,6 +15,7 @@ def test_text_commands():
     assert parse_line("press cmd+L").text == "cmd+l"
     assert parse_line('done "ok"').verb == "done"
     assert parse_line('open "Photo Booth"').text == "Photo Booth"
+    assert parse_line("look").verb == "look"
 
 
 def test_element_commands():
