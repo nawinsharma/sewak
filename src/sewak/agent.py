@@ -13,7 +13,7 @@ from .act import execute, release_all
 from .commands import parse_line
 from .guard import Guard, Stop, start_guard
 from .prompt import build_context, system_prompt
-from .safety import typed_chars
+from .safety import shown, typed_chars
 from .screen import screenshot, to_jpeg_b64, wait_for_change
 
 RUNS_DIR = Path.home() / ".sewak" / "runs"
@@ -98,7 +98,7 @@ def run(task: str, model: str, live: bool, max_turns: int, effort: str, guard: G
                 if cmd.verb == "look":
                     return take_photo()
                 t_line = time.monotonic() - t0
-                verdict = execute(cmd, scale, live, guard, typed, els)
+                verdict = execute(cmd, scale, live, guard, typed, els, app_name)
                 if verdict in ("ran", "dry"):
                     typed = (typed + typed_chars(cmd))[-500:]
                 log("cmd", turn=turn, verb=cmd.verb, chars=len(cmd.text), verdict=verdict,
@@ -124,6 +124,13 @@ def run(task: str, model: str, live: bool, max_turns: int, effort: str, guard: G
                     return None
                 from .camera import snapshot
 
+                # The model asked, not you: every photo needs your yes, dry-run included.
+                ok = input(f"  📷 Sewak wants a camera photo for: {shown(task)[:80]}. Allow? [y/N] ").strip().lower() == "y"
+                if guard:
+                    guard.touched = 0.0  # answering is not "touching" the task
+                if not ok:
+                    history.append("look   <- the user said no to a camera photo")
+                    return None
                 print("  📷 taking a camera photo")
                 photo = snapshot()
                 if photo is None:

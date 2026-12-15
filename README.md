@@ -77,7 +77,7 @@ uv run --extra voice --extra camera sewak --listen --live --camera    # everythi
 | Option | Default | |
 |---|---|---|
 | `--live` | off | post real mouse and keyboard input |
-| `--camera` | off | allow webcam photos when a task needs to see you (photos go to Claude) |
+| `--camera` | off | allow webcam photos when a task needs to see you; asks before every photo (photos go to Claude) |
 | `--model` | `claude-opus-5-5` | any Claude model |
 | `--effort` | `low` | `low` … `max`; higher is slower and smarter |
 | `--max-turns` | 15 live, 1 dry | turns before giving up |

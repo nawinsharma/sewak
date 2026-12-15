@@ -20,6 +20,11 @@ DENY = re.compile(
 )
 SHELL_META = re.compile(r"[|;&$`<>]")
 MAX_TYPE = 2000
+# Apps where typed text runs as code. Inside them every keystroke asks first.
+TERMINALS = re.compile(r"terminal|iterm|warp|ghostty|alacritty|kitty|wezterm|hyper|tabby|console", re.I)
+SCRIPT_HOSTS = re.compile(TERMINALS.pattern + r"|script editor|automator|shortcuts", re.I)
+APP_NAME = re.compile(r"[\w][\w .'&()+-]{0,79}")  # a plain app name: no slash, no leading dash
+SHIFTED = dict(zip("`1234567890-=[]\\;',./", '~!@#$%^&*()_+{}|:"<>?'))  # US layout
 
 ENTER_KEYS = {"return", "enter", "\n", "\r"}
 DELETE_KEYS = {"delete"}
@@ -53,17 +58,26 @@ def typed_chars(cmd: Command) -> str:
         keys = normalize_keys(cmd.text)
         if len(keys) == 1 and (len(keys[0]) == 1 or keys[0] == "space"):
             return " " if keys[0] == "space" else keys[0]
+        if len(keys) == 2 and keys[0] == "shift" and len(keys[1]) == 1:  # shift+\ types |
+            return SHIFTED.get(keys[1], keys[1].upper())
     return ""
 
 
-def gate(cmd: Command, typed_before: str = "", target: str = "") -> str:
+def gate(cmd: Command, typed_before: str = "", target: str = "", app: str = "") -> str:
     """'deny' | 'confirm' | 'allow'.
 
     typed_before: text already typed this task, so a deny phrase split across
     several type commands ("sud" then "o rm ...") is still caught.
     target: name of the element the command lands on; a risky name ("Send",
     "Delete", "Pay") asks even when nothing else would.
+    app: the front app; in a terminal every typed character asks first.
     """
+    if cmd.verb == "open":
+        if not APP_NAME.fullmatch(cmd.text):
+            return "deny"
+        return "confirm" if SCRIPT_HOSTS.search(cmd.text) else "allow"
+    if TERMINALS.search(app) and (cmd.verb == "type" or typed_chars(cmd)):
+        return "deny" if DENY.search(typed_before[-200:] + typed_chars(cmd)) else "confirm"
     if cmd.verb == "type":
         if DENY.search(typed_before[-200:] + cmd.text) or len(cmd.text) > MAX_TYPE:
             return "deny"

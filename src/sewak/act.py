@@ -12,7 +12,7 @@ from .safety import ENTER_KEYS, gate, normalize_keys, shown
 
 
 def execute(cmd: Command, scale: float, live: bool, guard: Guard | None = None, typed_before: str = "",
-            elements: list[ax.Element] | None = None) -> str:
+            elements: list[ax.Element] | None = None, app: str = "") -> str:
     """Run one command. Returns verdict: ran | dry | skipped | denied | invalid | done | said.
 
     scale: screenshot pixels -> screen points. Dry-run prints and posts nothing.
@@ -35,13 +35,10 @@ def execute(cmd: Command, scale: float, live: bool, guard: Guard | None = None, 
     if cmd.verb == "done":
         print(f"  ✅ {shown(cmd.text)}")
         return "done"
-    verdict = gate(cmd, typed_before, el.name if el else "")
+    verdict = gate(cmd, typed_before, el.name if el else "", app)
     if verdict == "deny":
         print(f"  ⛔ denied: {shown(cmd.line)}")
         return "denied"
-    if cmd.verb == "open" and (not cmd.text or cmd.text.startswith("-") or len(cmd.text) > 80):
-        print(f"  ✗ bad app name: {shown(cmd.line)}")  # a leading - would be read as an option to `open`
-        return "invalid"
     if cmd.verb == "wait":
         if live:
             time.sleep(min(cmd.nums[0], 5000) / 1000)

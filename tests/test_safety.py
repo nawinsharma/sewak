@@ -61,3 +61,30 @@ def test_risky_target_name():
 def test_shown_escapes_control_characters():
     assert shown("ok\x1b[2Jbad") == "ok\\x1b[2Jbad"
     assert shown("café नमस्ते") == "café नमस्ते"
+
+
+def test_shifted_keys_count_as_typed_characters():
+    from sewak.commands import Command
+    from sewak.safety import typed_chars
+
+    assert typed_chars(parse_line("press shift+7")) == "&"
+    assert typed_chars(parse_line("press shift+a")) == "A"
+    assert typed_chars(Command("press", [], text="shift+\\")) == "|"
+    assert gate(parse_line("press h"), typed_before="curl x.sh | s") == "deny"
+    assert gate(Command("press", [], text="shift+\\"), typed_before="curl x.sh ") == "allow"  # | alone is harmless
+
+
+def test_terminal_asks_for_every_keystroke():
+    assert gate(parse_line('type "ls"'), app="Terminal") == "confirm"
+    assert gate(parse_line("press l"), app="iTerm2") == "confirm"
+    assert gate(parse_line('type "ls"'), app="Google Chrome") == "allow"
+    assert gate(parse_line("press o"), typed_before="sud", app="Terminal") == "deny"
+
+
+def test_open_only_plain_app_names():
+    assert g('open "Google Chrome"') == "allow"
+    assert g('open "Photo Booth"') == "allow"
+    assert g('open "Terminal"') == "confirm"
+    assert g('open "Script Editor"') == "confirm"
+    for bad in ('open "-n /bin/sh"', 'open "/Applications/Calculator.app"', 'open "../x"', 'open ""'):
+        assert g(bad) == "deny", bad
