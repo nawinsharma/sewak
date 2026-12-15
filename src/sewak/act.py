@@ -35,6 +35,8 @@ def execute(cmd: Command, scale: float, live: bool, guard: Guard | None = None, 
     if cmd.verb == "done":
         print(f"  ✅ {shown(cmd.text)}")
         return "done"
+    if cmd.verb in ("type", "press", "click", "double"):
+        app = current_app(app)  # the front app may have changed since the turn began
     verdict = gate(cmd, typed_before, el.name if el else "", app)
     if verdict == "deny":
         print(f"  ⛔ denied: {shown(cmd.line)}")
@@ -47,8 +49,12 @@ def execute(cmd: Command, scale: float, live: bool, guard: Guard | None = None, 
         print(f"  · {shown(cmd.line)}{where}" + ("  (would ask)" if verdict == "confirm" else ""))
         return "dry"
     if verdict == "confirm":
-        if cmd.verb == "press" and ENTER_KEYS & set(normalize_keys(cmd.text)) and typed_before:
+        keys = set(normalize_keys(cmd.text)) if cmd.verb == "press" else set()
+        if ENTER_KEYS & keys and typed_before:
             print(f"     Enter would submit: …{shown(typed_before[-80:])}")
+        if {"command", "v"} <= keys:
+            clip = subprocess.run(["pbpaste"], capture_output=True, text=True).stdout
+            print(f"     paste would insert: {shown(clip[:120])!r}")
         ok = input(f"  ⚠️  confirm `{shown(cmd.line)}`? [y/N] ").strip().lower() == "y"
         if guard:
             guard.touched = 0.0  # typing the answer is not "touching" the task
@@ -91,6 +97,14 @@ def execute(cmd: Command, scale: float, live: bool, guard: Guard | None = None, 
         if guard:
             guard.self_until = time.monotonic() + 0.15  # let our last events drain
     return "ran"
+
+
+def current_app(fallback: str) -> str:
+    """Name of the app in front right now; the fallback where AppKit is unavailable."""
+    try:
+        return (ax.front_app() or (0, fallback))[1]
+    except Exception:
+        return fallback
 
 
 def type_text(text: str, guard: Guard | None) -> None:

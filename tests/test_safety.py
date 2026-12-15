@@ -79,6 +79,8 @@ def test_terminal_asks_for_every_keystroke():
     assert gate(parse_line("press l"), app="iTerm2") == "confirm"
     assert gate(parse_line('type "ls"'), app="Google Chrome") == "allow"
     assert gate(parse_line("press o"), typed_before="sud", app="Terminal") == "deny"
+    assert gate(parse_line("press cmd+v"), app="Terminal") == "confirm"  # paste
+    assert gate(parse_line("press cmd+v"), app="Notes") == "allow"
 
 
 def test_open_only_plain_app_names():

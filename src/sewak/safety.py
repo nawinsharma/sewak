@@ -76,7 +76,7 @@ def gate(cmd: Command, typed_before: str = "", target: str = "", app: str = "") 
         if not APP_NAME.fullmatch(cmd.text):
             return "deny"
         return "confirm" if SCRIPT_HOSTS.search(cmd.text) else "allow"
-    if TERMINALS.search(app) and (cmd.verb == "type" or typed_chars(cmd)):
+    if TERMINALS.search(app) and cmd.verb in ("type", "press"):  # any key, paste included
         return "deny" if DENY.search(typed_before[-200:] + typed_chars(cmd)) else "confirm"
     if cmd.verb == "type":
         if DENY.search(typed_before[-200:] + cmd.text) or len(cmd.text) > MAX_TYPE:
