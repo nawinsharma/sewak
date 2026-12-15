@@ -1,0 +1,29 @@
+from sewak.commands import parse_line
+
+
+def test_pixel_commands():
+    c = parse_line("click 10 20")
+    assert (c.verb, c.nums, c.button) == ("click", [10, 20], "left")
+    assert parse_line("- `click(10, 20) right`").button == "right"
+    assert parse_line("1. drag 1 2 3 4").nums == [1, 2, 3, 4]
+
+
+def test_text_commands():
+    assert parse_line('type "hello world"').text == "hello world"
+    assert parse_line("type “smart”").text == "smart"
+    assert parse_line('type "Hi, Sam (test)"').text == "Hi, Sam (test)"  # punctuation kept
+    assert parse_line("press cmd+L").text == "cmd+l"
+    assert parse_line('done "ok"').verb == "done"
+
+
+def test_element_commands():
+    c = parse_line("click #12")
+    assert (c.verb, c.element, c.nums) == ("click", 12, [])
+    assert parse_line("- `click(#3)`").element == 3
+    t = parse_line('type #4 "hello, world"')
+    assert (t.element, t.text) == (4, "hello, world")
+
+
+def test_rejects_prose_and_garbage():
+    for line in ("I will click the button", "click 10", "click a b", "", "type #4", "click #x"):
+        assert parse_line(line) is None, line

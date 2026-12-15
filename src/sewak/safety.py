@@ -1,0 +1,71 @@
+"""Safety gate: every command is denied, confirmed with the user, or allowed.
+
+Order: hard deny (dangerous shell text, never typed) > confirm (Enter, delete
+keys, control characters, shell metacharacters, risky words, a target element
+with a risky name) > allow. Nothing overrides deny.
+"""
+
+from __future__ import annotations
+
+import re
+
+from .commands import Command
+
+RISKY = re.compile(r"\b(send|delete|remove|pay|buy|purchase|submit|password|checkout|transfer)\b", re.I)
+# Typed text that could wreck the machine if it lands in a terminal.
+DENY = re.compile(
+    r"\bsudo\b|\brm\s+-[a-z]*[rf]|\bmkfs\b|\bdd\s+if=|\bchmod\s+-R\b|\bchown\s+-R\b"
+    r"|\b(curl|wget)\b[^\n|]*\|\s*(ba|z)?sh\b|:\(\)\s*\{|\bshutdown\b|\breboot\b|\bdiskutil\s+erase",
+    re.I,
+)
+SHELL_META = re.compile(r"[|;&$`<>]")
+MAX_TYPE = 2000
+
+ENTER_KEYS = {"return", "enter", "\n", "\r"}
+DELETE_KEYS = {"delete"}
+MODIFIERS = ("command", "option", "ctrl", "shift", "fn")
+KEY_ALIASES = {
+    "cmd": "command", "win": "command", "super": "command", "meta": "command",
+    "opt": "option", "alt": "option", "control": "ctrl",
+    "num_enter": "enter", "kp_enter": "enter",
+    "del": "delete", "forwarddelete": "delete",
+}
+
+
+def normalize_keys(combo: str) -> list[str]:
+    """'enter+cmd' -> ['command', 'enter']: canonical pyautogui names, modifiers first.
+
+    The gate and the executor both use this list, so an alias or a reordered
+    combo cannot look harmless to one and act differently in the other.
+    """
+    keys = [KEY_ALIASES.get(k, k) for k in combo.lower().split("+") if k]
+    return sorted(keys, key=lambda k: 0 if k in MODIFIERS else 1)
+
+
+def gate(cmd: Command, typed_before: str = "", target: str = "") -> str:
+    """'deny' | 'confirm' | 'allow'.
+
+    typed_before: text already typed this task, so a deny phrase split across
+    several type commands ("sud" then "o rm ...") is still caught.
+    target: name of the element the command lands on; a risky name ("Send",
+    "Delete", "Pay") asks even when nothing else would.
+    """
+    if cmd.verb == "type":
+        if DENY.search(typed_before[-200:] + cmd.text) or len(cmd.text) > MAX_TYPE:
+            return "deny"
+        # control characters (\n, \r, \t, escapes) can press Enter or move focus;
+        # shell metacharacters mean it may be a command line
+        if any(not c.isprintable() for c in cmd.text) or SHELL_META.search(cmd.text) or RISKY.search(cmd.text):
+            return "confirm"
+    if cmd.verb == "press":
+        keys = set(normalize_keys(cmd.text))
+        if ENTER_KEYS & keys or DELETE_KEYS & keys or {"backspace", "command"} <= keys:
+            return "confirm"
+    if cmd.verb in ("click", "double", "type") and RISKY.search(target):
+        return "confirm"
+    return "allow"
+
+
+def shown(s: str) -> str:
+    """Model text made safe for the terminal: control characters (ANSI escapes) shown escaped."""
+    return "".join(c if c.isprintable() else repr(c)[1:-1] for c in s)

@@ -1,0 +1,30 @@
+[project]
+name = "sewak"
+version = "0.1.0"
+description = "Tell it, Sewak does it: an open-source agent that operates your Mac."
+readme = "README.md"
+requires-python = ">=3.11,<3.14"
+dependencies = [
+    "anthropic",
+    "pillow",
+    "pyautogui",
+    "pyobjc-framework-ApplicationServices; sys_platform == 'darwin'",
+    "pyobjc-framework-Cocoa; sys_platform == 'darwin'",
+    "pyobjc-framework-Quartz; sys_platform == 'darwin'",
+]
+
+[project.optional-dependencies]
+voice = ["faster-whisper", "sounddevice", "numpy"]
+
+[project.scripts]
+sewak = "sewak.cli:main"
+
+[dependency-groups]
+dev = ["pytest"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

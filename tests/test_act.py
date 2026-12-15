@@ -1,0 +1,18 @@
+from sewak import ax
+from sewak.act import execute
+from sewak.commands import parse_line
+
+ELEMENTS = [ax.Element(1, "button", "Send", 100, 100, 50, 20)]
+
+
+def test_dry_run_posts_nothing():
+    assert execute(parse_line("click #1"), 1.0, live=False, elements=ELEMENTS) == "dry"
+    assert execute(parse_line("click 5 5"), 1.0, live=False) == "dry"
+
+
+def test_unknown_element_is_invalid():
+    assert execute(parse_line("click #9"), 1.0, live=False, elements=ELEMENTS) == "invalid"
+
+
+def test_denied_never_runs():
+    assert execute(parse_line('type "sudo rm -rf /"'), 1.0, live=True) == "denied"

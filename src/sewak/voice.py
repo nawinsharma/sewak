@@ -58,7 +58,7 @@ class PushToTalk:
     def start(self) -> bool:
         import Quartz
 
-        from tap import start_tap
+        from .tap import start_tap
 
         return start_tap([Quartz.kCGEventFlagsChanged], self._on_event)
 

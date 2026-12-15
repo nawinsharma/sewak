@@ -1,0 +1,147 @@
+"""The agent loop: screenshot -> model -> stream-execute each line -> wait for the screen -> repeat."""
+
+from __future__ import annotations
+
+import json
+import sys
+import time
+from pathlib import Path
+
+from . import ax
+from .act import execute, release_all
+from .commands import parse_line
+from .guard import Guard, Stop, start_guard
+from .prompt import build_context, system_prompt
+from .screen import screenshot, to_jpeg_b64, wait_for_change
+
+RUNS_DIR = Path.home() / ".sewak" / "runs"
+
+
+class Log:
+    """One JSONL file per run with timings, for tuning latency."""
+
+    def __init__(self) -> None:
+        RUNS_DIR.mkdir(parents=True, exist_ok=True)
+        self.path = RUNS_DIR / time.strftime("%Y%m%d-%H%M%S.jsonl")
+        self.f = self.path.open("a")
+
+    def __call__(self, type_: str, **fields) -> None:
+        self.f.write(json.dumps({"t": round(time.time(), 3), "type": type_, **fields}) + "\n")
+        self.f.flush()
+
+
+def run(task: str, model: str, live: bool, max_turns: int, effort: str, guard: Guard | None = None) -> None:
+    import anthropic
+    import pyautogui
+
+    if live:
+        guard = guard or start_guard()
+        guard.reset()
+        print("Esc twice stops. Touching mouse/keyboard pauses.")
+    else:
+        guard = None
+
+    client = anthropic.Anthropic()
+    log = Log()
+    log("start", task=task, model=model, live=live, effort=effort)
+    typed = ""  # all text typed this task, for the split-phrase deny check
+    history: list[str] = []  # commands already run, as text (no old images: cheap)
+    img = screenshot()
+
+    try:
+        for turn in range(1, max_turns + 1):
+            if guard:
+                guard.wait_quiet()
+                if guard.stopped:
+                    raise Stop
+            scale = pyautogui.size().width / img.width
+            t_ax = time.monotonic()
+            app_name, els = "", []
+            try:
+                app_name, els = ax.elements()
+            except Exception as e:  # AX is a bonus: the screenshot still works without it
+                log("ax_error", error=repr(e))
+            log("ax", turn=turn, app=app_name, elements=len(els), ms=round((time.monotonic() - t_ax) * 1000))
+            context = build_context(task, app_name, els, scale, history)
+            print(f"turn {turn}")
+            t0 = time.monotonic()
+            first_token = None
+            buf, outcome = "", None  # outcome: None | "done" | "paused"
+
+            def handle(line: str) -> str | None:
+                nonlocal typed
+                cmd = parse_line(line)
+                if cmd is None:
+                    return None
+                if guard and guard.stopped:
+                    raise Stop
+                if guard and guard.touched_since(t0):
+                    return "paused"
+                t_line = time.monotonic() - t0
+                verdict = execute(cmd, scale, live, guard, typed, els)
+                if cmd.verb == "type" and verdict in ("ran", "dry"):
+                    typed = (typed + cmd.text)[-500:]
+                log("cmd", turn=turn, line=cmd.line, verdict=verdict,
+                    at_ms=round(t_line * 1000), dispatch_ms=round((time.monotonic() - t0 - t_line) * 1000))
+                entry = cmd.line
+                if cmd.element is not None:  # ids change every turn: record what #N was
+                    target = next((e for e in els if e.id == cmd.element), None)
+                    entry += f'   [{target.role} "{target.name}"]' if target else ""
+                if verdict in ("ran", "dry", "said"):
+                    history.append(entry)
+                elif verdict in ("denied", "skipped", "invalid"):
+                    history.append(f"{entry}   <- {verdict.upper()}, do something else")
+                return "done" if verdict == "done" else None
+
+            with client.beta.messages.stream(
+                model=model,
+                max_tokens=4000,
+                system=system_prompt(img.width, img.height),
+                output_config={"effort": effort},
+                betas=["server-side-fallback-2026-07-01"],
+                fallbacks="default",
+                messages=[{
+                    "role": "user",
+                    "content": [
+                        {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": to_jpeg_b64(img)}},
+                        {"type": "text", "text": context},
+                    ],
+                }],
+            ) as stream:
+                for delta in stream.text_stream:  # stream-execute: each line runs as soon as it's complete
+                    if guard and guard.stopped:
+                        raise Stop
+                    if first_token is None:
+                        first_token = time.monotonic() - t0
+                    buf += delta
+                    while "\n" in buf and outcome is None:
+                        line, buf = buf.split("\n", 1)
+                        outcome = handle(line)
+                    if outcome:
+                        break
+                if outcome is None and buf.strip():
+                    outcome = handle(buf)
+                if outcome is None and stream.get_final_message().stop_reason == "refusal":
+                    sys.exit("model refused the request")
+
+            total = time.monotonic() - t0
+            log("turn", turn=turn, first_token_ms=round((first_token or 0) * 1000),
+                total_ms=round(total * 1000), outcome=outcome)
+            print(f"  ({total:.1f}s, first token {first_token or 0:.1f}s)")
+            if outcome == "done":
+                return
+            if outcome == "paused":
+                print("  ⏸  paused: you touched the mouse/keyboard. Resuming after 2 s of quiet. Esc twice to stop.")
+                history.append("(user interrupted; look at the screen again)")
+            t1 = time.monotonic()
+            img = wait_for_change(img) if live else screenshot()
+            log("settle", turn=turn, ms=round((time.monotonic() - t1) * 1000))
+        print(f"stopped after {max_turns} turns")
+    except (Stop, KeyboardInterrupt):
+        print("\n⏹  stopped")
+        log("stop", reason="esc" if guard and guard.stopped else "ctrl-c")
+    finally:
+        if live:
+            release_all()
+        log("end")
+        print(f"log: {log.path}")

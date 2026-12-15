@@ -1,0 +1,82 @@
+"""Command line: sewak --text "..." | --voice | --listen  [--live]
+
+Dry-run by default (prints what it would do, one turn). --live posts real input.
+Live mode safety:
+  - Esc twice within 1 s stops everything.
+  - Touching the mouse or keyboard pauses; Sewak resumes after 2 s of quiet.
+  - Mouse slammed into a screen corner aborts (pyautogui failsafe).
+Every run logs timings to ~/.sewak/runs/<time>.jsonl.
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+
+from .agent import run
+from .guard import start_guard
+from .safety import shown
+
+
+def need_voice() -> None:
+    try:
+        import faster_whisper  # noqa: F401
+        import sounddevice  # noqa: F401
+    except ImportError:
+        sys.exit('Voice needs the voice extra: uv run --extra voice sewak ...  (or pip install "sewak[voice]")')
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(prog="sewak", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    src = ap.add_mutually_exclusive_group(required=True)
+    src.add_argument("--text", help="what you want done")
+    src.add_argument("--voice", action="store_true", help="say what you want done (local Whisper, audio stays on this Mac)")
+    src.add_argument("--listen", action="store_true",
+                     help="stay running: hold Right Option anywhere, speak, let go; repeat. Ctrl+C quits")
+    ap.add_argument("--language", help="speech language: en, ne, hi, es, ... (default: detect)")
+    ap.add_argument("--stt-model", default="base", help="Whisper size: tiny, base, small, medium (default base)")
+    ap.add_argument("--live", action="store_true", help="post real mouse/keyboard input (default: dry-run)")
+    ap.add_argument("--model", default="claude-opus-5-5")
+    ap.add_argument("--effort", default="low", choices=["low", "medium", "high", "xhigh", "max"])
+    ap.add_argument("--max-turns", type=int, help="default 15 live, 1 dry-run (nothing changes in a dry run)")
+    a = ap.parse_args()
+    if a.voice or a.listen:
+        need_voice()
+    if a.live and input("LIVE mode: real clicks and typing. Esc twice stops. Go? [y/N] ").lower() != "y":
+        return
+    max_turns = a.max_turns or (15 if a.live else 1)
+    if a.listen:
+        listen_loop(a, max_turns)
+        return
+    task = a.text
+    if a.voice:
+        from . import voice
+
+        task = voice.listen(a.stt_model, a.language)
+        if not task:
+            sys.exit("Heard nothing. Check Microphone access for your terminal in System Settings > Privacy & Security.")
+        print(f'heard: "{shown(task)}"')
+    run(task, a.model, a.live, max_turns, a.effort)
+
+
+def listen_loop(a: argparse.Namespace, max_turns: int) -> None:
+    """Push-to-talk forever: each spoken request becomes one task."""
+    from . import voice
+
+    ptt = voice.PushToTalk()
+    if not ptt.start():
+        sys.exit("Could not watch the Right Option key. Grant Accessibility and Input Monitoring "
+                 "to your terminal in System Settings > Privacy & Security.")
+    guard = start_guard() if a.live else None
+    print(f"Sewak is listening ({'LIVE' if a.live else 'dry-run'}). Hold Right Option and speak. Ctrl+C quits.")
+    try:
+        while True:
+            task = voice.transcribe(ptt.record(), a.stt_model, a.language)
+            if not task:
+                print("   (heard nothing)")
+                continue
+            print(f'heard: "{shown(task)}"')
+            run(task, a.model, a.live, max_turns, a.effort, guard)
+            print("Hold Right Option for the next request.")
+    except KeyboardInterrupt:
+        print("\nbye")
