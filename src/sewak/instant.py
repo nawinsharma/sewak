@@ -8,6 +8,7 @@ commands pass the same safety gate and dry-run/live mode as everything else.
 from __future__ import annotations
 
 import re
+from urllib.parse import quote_plus
 
 from .commands import Command
 
@@ -23,7 +24,23 @@ KEYS = {
     "full screen": "ctrl+cmd+f", "fullscreen": "ctrl+cmd+f", "switch app": "cmd+tab",
     "page down": "pagedown", "page up": "pageup", "go to top": "cmd+up", "go to bottom": "cmd+down",
     "escape": "escape", "cancel": "escape",
+    "pause": "playpause", "play": "playpause", "resume": "playpause", "pause music": "playpause",
+    "play music": "playpause", "pause the music": "playpause", "next song": "nexttrack", "next track": "nexttrack",
+    "skip": "nexttrack", "skip this song": "nexttrack", "previous song": "prevtrack", "previous track": "prevtrack",
+    "volume up": "volumeup", "louder": "volumeup", "turn it up": "volumeup",
+    "volume down": "volumedown", "quieter": "volumedown", "turn it down": "volumedown",
+    "mute": "mute", "unmute": "mute",
 }
+WINDOW = {
+    "left": r"(?:(?:move|snap|put) )?(?:the |this )?(?:window )?(?:to the )?left(?: half)?",
+    "right": r"(?:(?:move|snap|put) )?(?:the |this )?(?:window )?(?:to the )?right(?: half)?",
+    "full": r"maximi[sz]e(?: (?:the |this )?window)?|fill (?:the )?screen",
+    "center": r"cent(?:er|re) (?:the |this )?window",
+}
+SITES = {"youtube": "https://www.youtube.com", "google": "https://www.google.com",
+         "gmail": "https://mail.google.com", "github": "https://github.com"}
+DOMAIN = r"(?:[a-z0-9-]+\.)+(?:com|org|net|io|ai|app|dev|co|in|np|edu|gov|uk|eu)"
+BROWSER_APPS = {"Google Chrome", "Safari", "Arc", "Firefox", "Brave Browser", "Microsoft Edge"}
 SCROLL = {None: 5, "a bit": 2, "a little": 2, "more": 8, "a lot": 15}
 APP_ALIASES = {
     "chrome": "Google Chrome", "google chrome": "Google Chrome", "camera": "Photo Booth",
@@ -41,6 +58,29 @@ def normalize(text: str) -> str:
     return _FILLER.sub("", t).strip(" .!?,")
 
 
+def _open(what: str) -> list[Command]:
+    return [Command("open", [], text=what, line=f'open "{what}"')]
+
+
+def search_url(query: str, youtube: bool = False) -> str:
+    base = "https://www.youtube.com/results?search_query=" if youtube else "https://www.google.com/search?q="
+    return base + quote_plus(query)
+
+
+def web(text: str) -> list[Command] | None:
+    """'search youtube for lofi', 'play lofi on youtube', 'google flights to Delhi', 'go to apple.com'"""
+    t = _FILLER.sub("", " ".join(text.split()).strip(" .!?,"))
+    if m := re.fullmatch(r"(?:search|look) (?:on )?(youtube|google|the web) for (.+)"
+                         r"|(?:search(?: for)?|find|play) (.+) on (youtube|google)|google (?!chrome\b)(.+)", t, re.I):
+        site, query = (m.group(1) or m.group(4) or "google").lower(), m.group(2) or m.group(3) or m.group(5)
+        return _open(search_url(query, site == "youtube"))
+    if m := re.fullmatch(rf"(?:open|go to|visit) (?:https?://)?((?:www\.)?{DOMAIN})", t, re.I):
+        return _open(f"https://{m.group(1).lower()}")
+    if (m := re.fullmatch(r"(?:open|go to) (\w+)", t, re.I)) and m.group(1).lower() in SITES:
+        return _open(SITES[m.group(1).lower()])
+    return None
+
+
 def split_open(text: str) -> tuple[list[Command], str] | None:
     """'open chrome and search for x' -> (open command, 'search for x').
 
@@ -50,6 +90,12 @@ def split_open(text: str) -> tuple[list[Command], str] | None:
     if not m or not (cmds := match(m.group(1))) or cmds[0].verb != "open":
         return None
     rest = m.group(2)
+    query = re.fullmatch(r"(?:search|google|look up)(?: for)? (.+)", rest.strip(" .!?"), re.I)
+    if query and not re.search(r"\b(?:and|then)\b", query.group(1), re.I):  # "... and open the first one" is a task
+        if cmds[0].text in BROWSER_APPS:
+            return [*cmds, *_open(search_url(query.group(1)))], ""
+        if cmds[0].text == SITES["youtube"]:
+            return _open(search_url(query.group(1), youtube=True)), ""
     if cmds[0].text == "Notes" and (note := re.fullmatch(r"(?:write|type|add|note)(?: down)? (.+)", rest, re.I)):
         # a new note, so nothing lands in whichever old note is open
         cmds = [*cmds, Command("press", [], text="cmd+n", line="press cmd+n"), *(match(f"type {note.group(1)}") or [])]
@@ -62,6 +108,11 @@ def match(text: str) -> list[Command] | None:
     t = normalize(text)
     if t in KEYS:
         return [Command("press", [], text=KEYS[t], line=f"press {KEYS[t]}")]
+    if cmds := web(text):
+        return cmds
+    for place, pattern in WINDOW.items():
+        if re.fullmatch(pattern, t):
+            return [Command("window", [], text=place, line=f"window {place}")]
     if m := re.fullmatch(r"scroll (down|up)(?: (a bit|a little|more|a lot))?", t):
         n = SCROLL[m.group(2)] * (1 if m.group(1) == "down" else -1)
         return [Command("scroll", [n], line=f"scroll {n}")]

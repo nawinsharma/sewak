@@ -13,7 +13,7 @@ from __future__ import annotations
 import argparse
 import sys
 
-from . import instant, providers
+from . import instant, memory, providers
 from .agent import run, run_instant
 from .guard import start_guard
 from .safety import shown
@@ -44,6 +44,7 @@ def main() -> None:
     ap.add_argument("--language", help="speech language: en, ne, hi, es, ... (default: detect)")
     ap.add_argument("--stt-model", default="base", help="Whisper size: tiny, base, small, medium (default base)")
     ap.add_argument("--live", action="store_true", help="post real mouse/keyboard input (default: dry-run)")
+    ap.add_argument("--speak", action="store_true", help="say replies aloud with the Mac's own voice")
     ap.add_argument("--camera", action="store_true",
                     help="let Sewak take webcam photos when a task needs to see you (photos go to the model)")
     ap.add_argument("--model", default="claude-opus-5-5",
@@ -73,21 +74,42 @@ def main() -> None:
     handle(task, a, max_turns)
 
 
+recent: list[str] = []  # this session's requests and results, so listen mode can follow "now do ..."
+
+
+def background() -> str:
+    """What the model should know before it starts: your notes and this session's earlier requests."""
+    lines = []
+    if notes := memory.notes():
+        lines += ["What the user asked you to remember:", *(f"- {n}" for n in notes)]
+    if recent:
+        lines += ["Earlier requests in this session, already handled:", *recent[-3:]]
+    return "\n".join(lines)
+
+
 def handle(task: str, a: argparse.Namespace, max_turns: int, guard=None) -> None:
     """Everyday requests run instantly; anything else, or an instant command that failed, goes to the model."""
+    if (reply := memory.command(task)) is not None:
+        print(f"  💬 {shown(reply) if chr(10) not in reply else reply}")
+        return
+    result = _handle(task, a, max_turns, guard)
+    recent.append(f"- {task}" + (f" (result: {result})" if result else ""))
+
+
+def _handle(task: str, a: argparse.Namespace, max_turns: int, guard) -> str:
     cmds = instant.match(task)
     if cmds and run_instant(cmds, a.live, guard):
-        return
+        return ""
     opened: tuple[str, ...] = ()
     if not cmds and (parts := instant.split_open(task)):
         first, rest = parts
         if run_instant(first, a.live, guard):
             if not rest:
-                return
+                return ""
             task, opened = rest, (first[0].line,)
     try:
-        run(task, a.model, a.live, max_turns, a.effort, guard, camera=a.camera, base_url=a.base_url,
-            done_already=opened)
+        return run(task, a.model, a.live, max_turns, a.effort, guard, camera=a.camera, base_url=a.base_url,
+                   done_already=opened, background=background(), speak=a.speak)
     except providers.ProviderError as e:
         sys.exit(str(e))
 

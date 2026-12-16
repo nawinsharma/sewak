@@ -8,6 +8,7 @@ with a risky name) > allow. Nothing overrides deny.
 from __future__ import annotations
 
 import re
+from urllib.parse import urlsplit
 
 from .commands import Command
 
@@ -63,6 +64,24 @@ def typed_chars(cmd: Command) -> str:
     return ""
 
 
+SEARCH_HOSTS = {"google.com", "youtube.com"}
+
+
+def gate_url(url: str, asked: str) -> str:
+    """Web pages only. A site you did not name asks first: a page could have talked
+    the model into it, and an address can carry your data away."""
+    try:
+        parts = urlsplit(url)
+        host = (parts.hostname or "").removeprefix("www.")
+    except ValueError:
+        return "deny"
+    if (parts.scheme not in ("http", "https") or not host or parts.username is not None
+            or len(url) > MAX_TYPE or any(c.isspace() or not c.isprintable() for c in url)):
+        return "deny"
+    named = re.search(rf"(?<![\w.-]){re.escape(host)}(?![\w-]|\.\w)", asked, re.I)
+    return "allow" if host in SEARCH_HOSTS or named else "confirm"
+
+
 def gate(cmd: Command, typed_before: str = "", target: str = "", app: str = "", asked: str = "") -> str:
     """'deny' | 'confirm' | 'allow'.
 
@@ -74,6 +93,8 @@ def gate(cmd: Command, typed_before: str = "", target: str = "", app: str = "", 
     milk") does not ask: typing submits nothing, and Enter still asks.
     app: the front app; in a terminal every typed character asks first.
     """
+    if cmd.verb == "open" and "://" in cmd.text:
+        return gate_url(cmd.text, asked)
     if cmd.verb == "open":
         if not APP_NAME.fullmatch(cmd.text):
             return "deny"

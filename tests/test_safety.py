@@ -99,3 +99,15 @@ def test_words_the_user_dictated_do_not_ask():
     assert gate(buy, asked="write buy milk", app="Terminal") == "confirm"
     assert gate(parse_line('type "sudo ls"'), asked="type sudo ls") == "deny"
     assert gate(parse_line("press return"), asked="press return") == "confirm"
+
+
+def test_web_pages():
+    def go(url, asked=""):
+        return gate(parse_line(f'open "{url}"'), asked=asked)
+    assert go("https://www.google.com/search?q=weather") == "allow"
+    assert go("https://apple.com/mac", asked="go to apple.com") == "allow"
+    assert go("https://evil.example/?d=secret", asked="read my mail") == "confirm"
+    assert go("https://apple.com.evil.io", asked="go to apple.com") == "confirm"
+    assert go("https://google.com.evil.io/search") == "confirm"
+    for bad in ("file:///etc/passwd", "javascript://x", "ssh://host", "https://google.com@evil.io", "https://"):
+        assert go(bad) == "deny", bad

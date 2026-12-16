@@ -35,8 +35,8 @@ def test_real_tasks_go_to_the_model():
 
 
 def test_split_open_hands_the_rest_to_the_model():
-    cmds, rest = split_open("Hey Sewak, open chrome and search for weather in London")
-    assert cmds[0].line == 'open "Google Chrome"' and rest == "search for weather in London"
+    cmds, rest = split_open("Hey Sewak, open chrome and find the cheapest flight")
+    assert cmds[0].line == 'open "Google Chrome"' and rest == "find the cheapest flight"
     assert split_open("open slack, then find Buy Milk")[1] == "find Buy Milk"
     assert split_open("please open mail and find milk please")[1] == "find milk please"
     assert split_open("search for cats and dogs") is None
@@ -46,3 +46,21 @@ def test_split_open_hands_the_rest_to_the_model():
 def test_note_goes_into_a_new_note():
     cmds, rest = split_open("open notes and write Buy Milk")
     assert [c.line for c in cmds] == ['open "Notes"', "press cmd+n", 'type "Buy Milk"'] and rest == ""
+
+
+def test_web_searches_and_sites_need_no_model():
+    g, y = "https://www.google.com/search?q=", "https://www.youtube.com/results?search_query="
+    assert lines("google flights to Delhi") == [f'open "{g}flights+to+Delhi"']
+    assert lines("search youtube for lofi & chill") == [f'open "{y}lofi+%26+chill"']
+    assert lines("play Shape of You on YouTube.") == [f'open "{y}Shape+of+You"']
+    assert lines("go to apple.com") == ['open "https://apple.com"']
+    assert lines("open youtube") == ['open "https://www.youtube.com"']
+    cmds, rest = split_open("open chrome and search for weather in London")
+    assert [c.line for c in cmds] == ['open "Google Chrome"', f'open "{g}weather+in+London"'] and rest == ""
+    assert split_open("open chrome and search for cats and open the first result")[1] != ""  # more than a search
+
+
+def test_media_and_windows():
+    assert lines("next song") == ["press nexttrack"] and lines("Volume up") == ["press volumeup"]
+    assert lines("move the window to the left half") == ["window left"]
+    assert lines("maximize") == ["window full"] and lines("center the window") == ["window center"]

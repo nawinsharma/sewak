@@ -6,6 +6,7 @@ Audio never leaves the Mac: faster-whisper runs on the CPU. The model
 
 from __future__ import annotations
 
+import subprocess
 import sys
 import threading
 
@@ -45,6 +46,21 @@ def transcribe(audio, model: str = "base", language: str | None = None) -> str:
     return " ".join(s.text.strip() for s in segments).strip()
 
 
+_speaking: subprocess.Popen | None = None
+
+
+def speak(text: str) -> None:
+    """Say text with the Mac's own voice, without waiting. A new one replaces the old; "" just stops it."""
+    global _speaking
+    if _speaking is not None and _speaking.poll() is None:
+        _speaking.terminate()
+    _speaking = None
+    if text:
+        _speaking = subprocess.Popen(["say"], stdin=subprocess.PIPE, text=True)  # on stdin: never read as an option
+        _speaking.stdin.write(text)
+        _speaking.stdin.close()
+
+
 RIGHT_OPTION = 61  # keycode
 
 
@@ -82,6 +98,7 @@ class PushToTalk:
             self.pressed.clear()  # a press that already ended (e.g. during the last task) is stale
         self.pressed.wait()
         self.pressed.clear()
+        speak("")  # stop talking when you do
         chunks: list = []
         with sd.InputStream(samplerate=SAMPLE_RATE, channels=1, dtype="float32",
                             callback=lambda indata, *_: chunks.append(indata.copy())):

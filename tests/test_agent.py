@@ -53,3 +53,16 @@ def test_picture_only_when_the_element_list_is_thin(fake_run):
 def test_model_can_ask_for_a_picture(fake_run):
     # the extra look does not use up the single dry-run turn
     assert fake_run([["screenshot\n"], ["done"]], BUTTONS) == [["text"], ["image", "text"]]
+
+
+def test_stuck_task_stops(monkeypatch, fake_run, capsys):
+    monkeypatch.setattr(agent, "start_guard", lambda: types.SimpleNamespace(
+        reset=lambda: None, wait_quiet=lambda: None, stopped=False, touched_since=lambda t: False))
+    monkeypatch.setattr(agent, "execute", lambda *a, **k: "ran")
+    monkeypatch.setattr(agent, "release_all", lambda: None)
+    monkeypatch.setattr(agent, "wait_for_change", lambda img: img)
+    run = agent.run
+    monkeypatch.setattr(agent, "run", lambda *a, **k: run(*a, **{**k, "live": True}))
+    turns = fake_run([["click #1\n"] for _ in range(9)], BUTTONS, max_turns=9)
+    assert len(turns) == 3 and "stuck" in capsys.readouterr().out
+    assert turns[2] == ["image", "text"]  # it got a picture before giving up

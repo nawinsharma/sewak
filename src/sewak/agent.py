@@ -71,7 +71,9 @@ MAX_LOOKS = 3  # camera and screenshot turns do not count toward max_turns, up t
 
 
 def run(task: str, model: str, live: bool, max_turns: int, effort: str, guard: Guard | None = None,
-        camera: bool = False, base_url: str | None = None, done_already: tuple[str, ...] = ()) -> None:
+        camera: bool = False, base_url: str | None = None, done_already: tuple[str, ...] = (),
+        background: str = "", speak: bool = False) -> str:
+    """Work on a task until it is done. Returns the model's summary ("" if it did not finish)."""
     import pyautogui
 
     if live:
@@ -83,11 +85,14 @@ def run(task: str, model: str, live: bool, max_turns: int, effort: str, guard: G
 
     log = Log()
     log("start", model=model, live=live, effort=effort)
+    summary = ""
     typed = ""  # all text typed this task, for the split-phrase deny check
     history: list[str] = list(done_already)  # commands already run, as text (no old images: cheap)
     img = screenshot()
     photo = None  # webcam frame for the next turn, after a look
-    looks = 0
+    looks = paused = 0
+    said = False
+    last_turn, stuck = None, 0  # the same steps on the same screen: going nowhere
     want_picture = False  # the model asked, or the last step failed
 
     try:
@@ -110,15 +115,16 @@ def run(task: str, model: str, live: bool, max_turns: int, effort: str, guard: G
             # A picture is the slow and private part of a turn: send it only when the list is not enough.
             picture = want_picture or sum(e.role != "text" for e in els) < MIN_ELEMENTS
             want_picture = False
-            context = build_context(task, app_name, els, scale, history, camera, picture)
+            context = build_context(task, app_name, els, scale, history, camera, picture, background)
             print(f"turn {turn}")
             t0 = time.monotonic()
             first_token = None
             ran = 0
+            steps: list[str] = []
             buf, outcome = "", None  # outcome: None | "done" | "paused" | "look" | "look again"
 
             def handle(line: str) -> str | None:
-                nonlocal typed, ran, want_picture, looks
+                nonlocal typed, ran, want_picture, looks, said, summary
                 cmd = parse_line(line)
                 if cmd is None:
                     return None
@@ -142,6 +148,12 @@ def run(task: str, model: str, live: bool, max_turns: int, effort: str, guard: G
                     typed = (typed + typed_chars(cmd))[-500:]
                 log("cmd", turn=turn, verb=cmd.verb, chars=len(cmd.text), verdict=verdict,
                     at_ms=round(t_line * 1000), dispatch_ms=round((time.monotonic() - t0 - t_line) * 1000))
+                if speak and (verdict == "said" or verdict == "done" and not said):
+                    from .voice import speak as say_aloud
+
+                    say_aloud(cmd.text)
+                    said = True
+                steps.append(cmd.line)
                 entry = cmd.line
                 if cmd.element is not None:  # ids change every turn: record what #N was
                     target = next((e for e in els if e.id == cmd.element), None)
@@ -152,6 +164,7 @@ def run(task: str, model: str, live: bool, max_turns: int, effort: str, guard: G
                     want_picture = True
                     history.append(f"{entry}   <- {verdict.upper()}, do something else")
                 if verdict == "done":
+                    summary = cmd.text
                     return "done"
                 # The rest of the reply assumed this step worked and the same window: look again first.
                 if live and (verdict in ("denied", "skipped", "invalid") or cmd.verb == "open"):
@@ -220,17 +233,31 @@ def run(task: str, model: str, live: bool, max_turns: int, effort: str, guard: G
                 total_ms=round(total * 1000), outcome=outcome, picture=picture)
             print(f"  ({total:.1f}s, first token {first_token or 0:.1f}s)")
             if outcome == "done":
-                return
+                return summary
             if outcome == "paused":
                 print("  ⏸  paused: you touched the mouse/keyboard. Resuming after 2 s of quiet. Esc twice to stop.")
                 history.append("(user interrupted; look at the screen again)")
+                if paused < 10:  # your touching the mouse should not use up the task's turns
+                    paused += 1
+                    max_turns += 1
+            this_turn = (app_name, ax.format_table(els, scale), steps)
+            stuck = stuck + 1 if live and steps and this_turn == last_turn else 0
+            last_turn = this_turn
+            if stuck == 1:
+                history.append("(those same steps changed nothing: do it differently, or say what is blocking you)")
+                want_picture = True
+            elif stuck > 1:
+                print("  ✗ stuck: the same steps keep changing nothing")
+                return ""
             t1 = time.monotonic()
             img = wait_for_change(img) if live else screenshot()
             log("settle", turn=turn, ms=round((time.monotonic() - t1) * 1000))
         print(f"stopped after {turn} turns")
+        return ""
     except (Stop, KeyboardInterrupt):
         print("\n⏹  stopped")
         log("stop", reason="esc" if guard and guard.stopped else "ctrl-c")
+        return ""
     finally:
         if live:
             release_all()

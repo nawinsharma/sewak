@@ -43,3 +43,10 @@ def test_small_model_habits():
     c = parse_line("press #11")
     assert (c.verb, c.element) == ("click", 11)
     assert parse_line("type") is None and parse_line('type ""') is None
+
+
+def test_set_and_window():
+    c = parse_line('set #3 "new text"')
+    assert (c.verb, c.element, c.text, c.replace) == ("type", 3, "new text", True)
+    assert parse_line('set "x"') is None and parse_line("window sideways") is None
+    assert parse_line("window left").text == "left"

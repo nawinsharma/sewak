@@ -11,6 +11,21 @@ from .guard import Guard, Stop
 from .safety import ENTER_KEYS, gate, normalize_keys, shown
 
 
+BROWSERS = {"Google Chrome", "Safari", "Arc", "Firefox", "Brave Browser", "Microsoft Edge"}
+MEDIA_KEYS = {"volumeup": 0, "volumedown": 1, "mute": 7, "playpause": 16, "nexttrack": 17, "prevtrack": 18}
+
+
+def media_key(name: str) -> None:
+    """Press a key from the top row of a Mac keyboard (volume, play/pause, next, previous)."""
+    import Quartz
+    from AppKit import NSEvent
+
+    for state in (0xA, 0xB):  # down, up
+        e = NSEvent.otherEventWithType_location_modifierFlags_timestamp_windowNumber_context_subtype_data1_data2_(
+            14, (0, 0), state << 8, 0, 0, None, 8, (MEDIA_KEYS[name] << 16) | (state << 8), -1)
+        Quartz.CGEventPost(Quartz.kCGHIDEventTap, e.CGEvent())
+
+
 def execute(cmd: Command, scale: float, live: bool, guard: Guard | None = None, typed_before: str = "",
             elements: list[ax.Element] | None = None, target: tuple[int, str] | None = None, asked: str = "") -> str:
     """Run one command. Returns verdict: ran | dry | skipped | denied | invalid | done | said.
@@ -37,7 +52,10 @@ def execute(cmd: Command, scale: float, live: bool, guard: Guard | None = None, 
     if cmd.verb == "done":
         print(f"  ✅ {shown(cmd.text)}")
         return "done"
-    verdict = gate(cmd, typed_before, el.name if el else "", target[1] if target else "", asked)
+    under = el.name if el else ""
+    if cmd.verb in ("click", "double"):
+        under += " | " + ax.names_at(elements, *p[:2])
+    verdict = gate(cmd, typed_before, under, target[1] if target else "", asked)
     if verdict == "deny":
         print(f"  ⛔ denied: {shown(cmd.line)}")
         return "denied"
@@ -91,6 +109,8 @@ def execute(cmd: Command, scale: float, live: bool, guard: Guard | None = None, 
             if el is not None and cmd.element is not None and not ax.focus(el):
                 pyautogui.click(p[0], p[1])
             role, text_before = ax.focused(target[0]) if target else ("", None)
+            if cmd.replace:
+                pyautogui.hotkey("command", "a")
             settle = time.monotonic() + 1.5
             while role in ax.LIST_ROLES and time.monotonic() < settle:  # a new note or tab takes a moment to focus
                 time.sleep(0.1)
@@ -101,13 +121,27 @@ def execute(cmd: Command, scale: float, live: bool, guard: Guard | None = None, 
             if not type_text(cmd.text, guard, target):
                 print("  ✗ another app came to the front; stopped typing")
                 return "invalid"
-            if text_before is not None and not text_changed(target[0], text_before):
+            if text_before not in (None, cmd.text) and not text_changed(target[0], text_before):
                 print("  ✗ the text did not appear")
                 return "invalid"
+        elif cmd.verb == "window":
+            if target is None or not ax.place_window(target[0], cmd.text):
+                print("  ✗ this window cannot be moved")
+                return "invalid"
+        elif cmd.verb == "press" and cmd.text in MEDIA_KEYS:
+            media_key(cmd.text)
         elif cmd.verb == "press":
             pyautogui.hotkey(*normalize_keys(cmd.text))
         elif cmd.verb == "open":
             was = ax.front_app()
+            if "://" in cmd.text:  # in the browser already in front, else your default one
+                browser = ["-a", target[1]] if target and target[1] in BROWSERS else []
+                if subprocess.run(["open", *browser, cmd.text], capture_output=True).returncode:
+                    print("  ✗ could not open that page")
+                    return "invalid"
+                if not browser:
+                    ax.wait_front(lambda f: was is not None and f[0] != was[0], timeout=1.5)
+                return "ran"
             # argument list, no shell: the name is passed to `open -a` as one argument
             if subprocess.run(["open", "-a", cmd.text], capture_output=True).returncode:
                 print(f"  ✗ no app named {shown(cmd.text)!r}")

@@ -62,3 +62,10 @@ def test_typing_that_goes_nowhere_is_reported(monkeypatch):
     sent = live_setup(monkeypatch, fields=[("AXOutline", None)])  # a list has the focus
     assert execute(parse_line('type "buy milk"'), 1.0, live=True, target=NOTES) == "invalid"
     assert sent == [("activate", 42)]
+
+
+def test_label_on_a_button_does_not_hide_its_name(monkeypatch, capsys):
+    page = [ax.Element(1, "button", "Pay $49.99", 0, 0, 100, 40), ax.Element(2, "text", "$49.99", 40, 10, 20, 20)]
+    for line in ("click #2", "click 50 20", "click #1"):
+        execute(parse_line(line), 1.0, live=False, elements=page)
+    assert capsys.readouterr().out.count("would ask") == 3

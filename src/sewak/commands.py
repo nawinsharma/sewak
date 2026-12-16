@@ -2,7 +2,8 @@
 
     click #N | double #N | type #N "text"     act on element N of the AX table
     click X Y [right] | double X Y | move X Y | drag X1 Y1 X2 Y2
-    scroll DY | type "text" | press KEY[+KEY] | wait MS | open "App"
+    scroll DY | type "text" | press KEY[+KEY] | wait MS | open "App" | open "https://..."
+    set #N "text" (replace a field's text) | window left|right|full|center
     say "message" | done "summary" | look        (look: webcam photo, next turn)
     screenshot                                   (picture of the screen, next turn)
 
@@ -16,7 +17,8 @@ import re
 import shlex
 from dataclasses import dataclass
 
-VERBS = {"click", "double", "move", "drag", "scroll", "type", "press", "wait", "say", "done", "open", "look", "screenshot"}
+VERBS = {"click", "double", "move", "drag", "scroll", "type", "press", "wait", "say", "done", "open", "look", "screenshot", "set", "window"}
+WINDOW_PLACES = {"left", "right", "full", "center"}
 NUM_ARGS = {"click": 2, "double": 2, "move": 2, "drag": 4, "scroll": 1, "wait": 1}
 
 
@@ -28,6 +30,7 @@ class Command:
     button: str = "left"
     line: str = ""
     element: int | None = None  # click #N / double #N / type #N
+    replace: bool = False  # set #N "text": type over what is there
 
 
 def parse_line(line: str) -> Command | None:
@@ -49,11 +52,18 @@ def parse_line(line: str) -> Command | None:
         verb = "click"  # "press #3": a button, not a key
     if verb == "type" and not "".join(args):
         return None
+    if verb == "window":
+        return Command(verb, [], text=args[0].lower(), line=line.strip()) if args and args[0].lower() in WINDOW_PLACES else None
+    replace = verb == "set"
+    if replace:
+        if not args or not re.fullmatch(r"#\d+", args[0]):
+            return None
+        verb = "type"  # the same thing to the safety gate and the executor
     if verb in ("click", "double", "type") and args and re.fullmatch(r"#\d+", args[0]):
         if verb == "type" and len(args) < 2:
             return None
         text = " ".join(args[1:]).replace("\\n", "\n") if verb == "type" else ""
-        return Command(verb, [], text=text, element=int(args[0][1:]), line=line.strip())
+        return Command(verb, [], text=text, element=int(args[0][1:]), line=line.strip(), replace=replace)
     if verb in NUM_ARGS:
         try:
             nums = [int(float(a)) for a in args[: NUM_ARGS[verb]]]

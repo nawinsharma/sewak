@@ -70,6 +70,12 @@ def hit(elements: list[Element], px: float, py: float) -> Element | None:
     return min(under, key=lambda e: e.w * e.h, default=None)
 
 
+def names_at(elements: list[Element], px: float, py: float) -> str:
+    """Names of everything under a point, for the safety gate: a plain "$49.99" label
+    on top of a "Pay $49.99" button must not hide the button."""
+    return " | ".join(e.name for e in elements if e.contains(px, py))
+
+
 # ---------- macOS ----------
 
 def _attr(el, name: str):
@@ -199,6 +205,34 @@ def elements(front: tuple[int, str] | None = None, max_nodes: int = 4000, max_el
         found.append(Element(len(found) + 1, "text" if is_text else role.removeprefix("AX").lower(),
                              clean(name, LONG if is_text else 60), p.x, p.y, s.width, s.height, el, value))
     return app_name, found
+
+
+def place_window(pid: int, where: str) -> bool:
+    """Move the app's front window to the left or right half, full size or the center."""
+    import ApplicationServices as AS
+    import Quartz
+    from AppKit import NSScreen
+
+    app = AS.AXUIElementCreateApplication(pid)
+    window = _attr(app, "AXFocusedWindow") or _attr(app, "AXMainWindow")
+    if window is None:
+        return False
+    screen = NSScreen.screens()[0]
+    free = screen.visibleFrame()  # without menu bar and Dock; y grows upwards
+    x, w, h = free.origin.x, free.size.width, free.size.height
+    y = screen.frame().size.height - free.origin.y - h
+    if where == "center":
+        _, size = AS.AXValueGetValue(_attr(window, "AXSize"), AS.kAXValueCGSizeType, None)
+        x, y, w, h = x + (w - size.width) / 2, y + (h - size.height) / 2, size.width, size.height
+    elif where != "full":
+        w /= 2
+        x += w if where == "right" else 0
+    size = AS.AXValueCreate(AS.kAXValueCGSizeType, Quartz.CGSizeMake(w, h))
+    point = AS.AXValueCreate(AS.kAXValueCGPointType, Quartz.CGPointMake(x, y))
+    AS.AXUIElementSetAttributeValue(window, "AXSize", size)
+    moved = AS.AXUIElementSetAttributeValue(window, "AXPosition", point) == 0
+    AS.AXUIElementSetAttributeValue(window, "AXSize", size)  # again: the old place may have limited it
+    return moved
 
 
 def press(e: Element) -> bool:

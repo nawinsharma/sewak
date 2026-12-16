@@ -12,14 +12,17 @@ Commands (X Y are screen pixels, origin top-left, screen size {w}x{h}, the same 
 click #N                  (click element N of the element list: PREFER this when the target is listed)
 double #N                 (double-click element N)
 type #N "text"            (focus element N, then type)
+set #N "text"             (replace everything in text field N)
 click X Y [right]
 double X Y
 move X Y
 drag X1 Y1 X2 Y2
 scroll DY                 (DY > 0 scrolls down, in wheel clicks, e.g. 5)
 type "text"               (types into the focused field)
-press KEY[+KEY]           (e.g. press cmd+l, press return, press cmd+space)
+press KEY[+KEY]           (e.g. press cmd+l, press return; media keys: playpause, nexttrack, prevtrack, volumeup, volumedown, mute)
 open "App name"           (launch or bring forward any app: open "Google Chrome", open "Photo Booth")
+open "https://..."        (open a web page; for a web search use https://www.google.com/search?q=...)
+window PLACE              (left, right, full or center: arrange the front window)
 wait MS                   (max 5000)
 screenshot                (get a picture of the screen next turn, when none is attached and the element list is not enough)
 look                      (take a photo with the Mac's camera; you see it next turn)
@@ -57,9 +60,11 @@ def system_prompt(width: int, height: int) -> str:
 
 
 def build_context(task: str, app_name: str, elements: list[ax.Element], scale: float, history: list[str],
-                  camera: bool = False, picture: bool = True) -> str:
+                  camera: bool = False, picture: bool = True, background: str = "") -> str:
     """Text sent each turn: task, front app, element table, what already ran."""
     context = f"Task: {task}\nFront app: {ax.clean(app_name) or 'unknown'}\n"
+    if background:  # the user's own notes and earlier requests
+        context = background + "\n" + context
     if not picture:
         context += "Screenshot: not attached. Act from the element list; write screenshot only if it is not enough.\n"
     if not camera:

@@ -9,6 +9,9 @@ next few clicks and keystrokes, and does them while you watch.
 - **Acts while the model is still writing.** Each command runs the moment its line is complete.
 - **Clicks what it can name.** Reads the front window's buttons and fields through Accessibility, so it says `click #7` instead of guessing pixels, and your pointer stays put.
 - **Instant for everyday requests.** "scroll down", "new tab", "go back", "zoom in", "open chrome", "open camera" run in about a millisecond with no model call.
+- **Web, music and windows by name.** "search youtube for lofi", "go to apple.com", "next song", "volume up", "move window to the left half".
+- **Remembers what you tell it.** "remember that I prefer Chrome", "what do you remember", "forget everything". Stored in `~/.sewak/memory.txt` on your Mac; passwords and keys are refused.
+- **Follows up.** In `--listen` mode it knows your last few requests, so "now make it shorter" works.
 - **Works in any app.** Launches and drives whatever is on your Mac: Chrome, Photo Booth, Finder, Settings.
 - **Can see you, if you let it.** With `--camera`, "watch me, how many fingers am I holding up?" takes a webcam photo and answers.
 - **Any model.** Claude, OpenAI, Gemini, or a local model on your Mac through Ollama or LM Studio.
@@ -79,6 +82,7 @@ uv run --extra voice --extra camera sewak --listen --live --camera    # everythi
 | Option | Default | |
 |---|---|---|
 | `--live` | off | post real mouse and keyboard input |
+| `--speak` | off | say replies aloud with the Mac's own voice |
 | `--camera` | off | allow webcam photos when a task needs to see you; asks before every photo (photos go to Claude) |
 | `--model` | `claude-opus-5-5` | see [Models](#models) |
 | `--base-url` | | server URL for `local:` or another OpenAI-compatible endpoint |
@@ -121,7 +125,7 @@ uv run sewak --model local:<model> --base-url http://localhost:1234/v1 --text ".
 | Verdict | When |
 |---|---|
 | **deny** (never runs) | typed text with `sudo`, `rm -rf`, `curl … \| sh`, `mkfs`, `dd if=`, fork bomb, `diskutil erase`, shutdown, reboot — also when split across several commands; text over 2000 chars |
-| **confirm** (asks you) | Enter / Return in any key combo; delete keys; typed text with a line break, control character, shell metacharacter or a word like send, delete, pay, password that you did not say yourself; a click on an element named Send, Delete, Pay, … |
+| **confirm** (asks you) | Enter / Return in any key combo; delete keys; typed text with a line break, control character, shell metacharacter or a word like send, delete, pay, password that you did not say yourself; a click on or over an element named Send, Delete, Pay, …; opening a website you did not name |
 | **allow** | everything else |
 
 Screen text and element names are treated as untrusted data: sanitized, fenced
@@ -138,6 +142,7 @@ src/sewak/
   providers.py  Claude, OpenAI, Gemini, Ollama, LM Studio behind one streaming call
   commands.py   line grammar and lenient parser
   instant.py    everyday requests with no model call
+  memory.py     notes you ask it to keep
   safety.py     deny / confirm / allow gate, key normalization
   act.py        executor: AX press/focus, mouse, keyboard, Unicode typing
   claude_code.py  Claude through the Claude Code CLI you are signed in to
@@ -153,7 +158,7 @@ tests/          one test file per module, no macOS needed
 ## Develop
 
 ```bash
-uv run pytest            # 54 tests, run anywhere (macOS calls are lazy-imported)
+uv run pytest            # 63 tests, run anywhere (macOS calls are lazy-imported)
 ```
 
 One feature or fix per commit; conventional commit messages (`feat:`, `fix:`, `fix(security):`).
