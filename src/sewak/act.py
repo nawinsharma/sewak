@@ -56,10 +56,10 @@ def execute(cmd: Command, scale: float, live: bool, guard: Guard | None = None, 
     under = el.name if el else ""
     if cmd.verb in ("click", "double"):
         under += " | " + ax.names_at(elements, *p[:2])
-    focus = focus_value = ""
-    if live and target and cmd.verb == "press" and ENTER_KEYS & set(normalize_keys(cmd.text)):
-        focus, focus_value = ax.focused_name(target[0]), ax.focused(target[0])[1] or ""
-    verdict = gate(cmd, typed_before, under, target[1] if target else "", asked, focus, focus_value)
+    focus = ""
+    if live and target and cmd.verb in ("press", "type"):  # is this a chat box, where Return sends?
+        focus = ax.focused_name(target[0])
+    verdict = gate(cmd, typed_before, under, target[1] if target else "", asked, focus)
     if verdict == "deny":
         ui.show(f"  ⛔ denied: {shown(cmd.line)}", "error")
         return "denied"

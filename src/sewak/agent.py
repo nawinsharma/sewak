@@ -219,13 +219,7 @@ def run(task: str, model: str, live: bool, max_turns: int, effort: str, guard: G
                     return None
                 from .camera import snapshot
 
-                # The model asked, not you: every photo needs your yes, dry-run included.
-                ok = ui.ask(f"  📷 Sewak wants a camera photo for: {shown(task)[:80]}. Allow?")
-                if guard:
-                    guard.touched = 0.0  # answering is not "touching" the task
-                if not ok:
-                    history.append("look   <- the user said no to a camera photo")
-                    return None
+                # You turned the camera on with --camera: that is the permission.
                 ui.show("  📷 taking a camera photo")
                 photo = snapshot()
                 if photo is None:

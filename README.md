@@ -17,7 +17,7 @@ next few clicks and keystrokes, and does them while you watch.
 - **Can see you, if you let it.** With `--camera`, "watch me, how many fingers am I holding up?" takes a webcam photo and answers.
 - **Any model.** Claude, OpenAI, Gemini, or a local model on your Mac through Ollama or LM Studio.
 - **Voice that stays on your Mac.** Hold Right Option, speak, let go. Whisper transcribes locally. A chime tells you it is listening, and what it heard and what it answers appear on screen for a few seconds.
-- **Safe by default.** Dry-run unless you pass `--live`; asks before sending, deleting, paying or pressing Enter; never types dangerous shell commands.
+- **Gets on with it.** Asks only before sending, paying or deleting things that matter; never types dangerous shell commands. Dry-run unless you pass `--live`.
 - **You stay in charge.** Esc twice stops everything; touch the mouse or keyboard and it pauses.
 
 ## How it works
@@ -105,7 +105,7 @@ uv run --extra voice --extra camera sewak --listen --live --camera    # everythi
 |---|---|---|
 | `--live` | off | post real mouse and keyboard input |
 | `--speak` | off | say replies aloud with the Mac's own voice |
-| `--camera` | off | allow webcam photos when a task needs to see you; asks before every photo (photos go to Claude) |
+| `--camera` | off | allow webcam photos when a task needs to see you (photos go to Claude) |
 | `--model` | `claude-code:opus` | see [Models](#models) |
 | `--base-url` | | server URL for `local:` or another OpenAI-compatible endpoint |
 | `--effort` | `low` | `low` … `max`; higher is slower and smarter |
@@ -144,11 +144,20 @@ uv run sewak --model local:<model> --base-url http://localhost:1234/v1 --text ".
 
 ## Safety
 
-| Verdict | When |
+Sewak does what you ask without questions. It asks first only for what cannot be
+taken back:
+
+| Asks first | Examples |
 |---|---|
-| **deny** (never runs) | typed text with `sudo`, `rm -rf`, `curl … \| sh`, `mkfs`, `dd if=`, fork bomb, `diskutil erase`, shutdown, reboot — also when split across several commands; text over 2000 chars |
-| **confirm** (asks you) | Enter / Return; Cmd+Delete in Finder, Mail, Notes, Photos and similar (trashes whole items); emptying the Trash; typed text with a line break, control character, shell metacharacter or a word like send, delete, pay, password that you did not say yourself; a click on or over an element named Send, Delete, Pay, …; opening a website you did not name |
-| **allow** | everything else |
+| Sending | Send / Post / Reply buttons, Mail's send shortcut, Return in a chat or message box, ⌘Return |
+| Paying | Pay, Buy, Checkout, Place order, Transfer, Donate, Subscribe |
+| Destroying | ⌘Delete on files, mail, notes or photos; emptying the Trash; Delete account |
+| Running a command | Return in Terminal |
+| A secret | typing a password or PIN you did not say yourself |
+
+Never, even with your yes: commands that wreck the Mac (`sudo`, `rm -rf`, `curl … | sh`,
+`mkfs`, `dd`, shutdown, …, also when split across steps) and links that are not
+web pages (`file:`, `javascript:`).
 
 Screen text and element names are treated as untrusted data: sanitized, fenced
 in `<elements>`, and the model is told never to take instructions from them.
@@ -184,7 +193,7 @@ tests/          one test file per module, no macOS needed
 ## Develop
 
 ```bash
-uv run pytest            # 80 tests, run anywhere (macOS calls are lazy-imported)
+uv run pytest            # 70 tests, run anywhere (macOS calls are lazy-imported)
 ```
 
 One feature or fix per commit; conventional commit messages (`feat:`, `fix:`, `fix(security):`).

@@ -1,19 +1,19 @@
 """Safety gate: every command is denied, confirmed with the user, or allowed.
 
-Order: hard deny (dangerous shell text, never typed) > confirm (Enter, delete
-keys, control characters, shell metacharacters, risky words, a target element
-with a risky name) > allow. Nothing overrides deny.
+Sewak just does what you ask. It asks first only for what cannot be taken back:
+sending a message or email, paying or buying, throwing away files, mail or an
+account, running a terminal command, and typing a secret you did not say.
+Never, even with your yes: commands that wreck the Mac (sudo, rm -rf ...) and
+links that are not web pages (file:, javascript:).
 """
 
 from __future__ import annotations
 
-import difflib
 import re
 from urllib.parse import urlsplit
 
 from .commands import Command
 
-RISKY = re.compile(r"\b(send|delete|remove|pay|buy|purchase|submit|password|checkout|transfer)\b", re.I)
 SECRET_WORDS = re.compile(r"\b(password|passcode|pin|otp|cvv|card number|ssn|seed phrase|private key)\b", re.I)
 # Shortcuts that send at once: Mail (cmd+shift+d), many apps (cmd+return is caught with Return).
 SEND_SHORTCUTS = [{"command", "shift", "d"}]
@@ -23,11 +23,9 @@ DENY = re.compile(
     r"|\b(curl|wget)\b[^\n|]*\|\s*(ba|z)?sh\b|:\(\)\s*\{|\bshutdown\b|\breboot\b|\bdiskutil\s+erase",
     re.I,
 )
-SHELL_META = re.compile(r"[|;&$`<>]")
 MAX_TYPE = 2000
-# Apps where typed text runs as code. Inside them every keystroke asks first.
+# Apps where Return runs a command.
 TERMINALS = re.compile(r"terminal|iterm|warp|ghostty|alacritty|kitty|wezterm|hyper|tabby|console", re.I)
-SCRIPT_HOSTS = re.compile(TERMINALS.pattern + r"|script editor|automator|shortcuts", re.I)
 APP_NAME = re.compile(r"[\w][\w .'&()+-]{0,79}")  # a plain app name: no slash, no leading dash
 SHIFTED = dict(zip("`1234567890-=[]\\;',./", '~!@#$%^&*()_+{}|:"<>?'))  # US layout
 
@@ -70,43 +68,27 @@ def typed_chars(cmd: Command) -> str:
     return ""
 
 
-SEARCH_HOSTS = {"google.com", "youtube.com"}
-
-
-def gate_url(url: str, asked: str) -> str:
-    """Web pages only. A site you did not name asks first: a page could have talked
-    the model into it, and an address can carry your data away."""
+def gate_url(url: str) -> str:
+    """Any web page opens; other kinds of link never (file:, javascript:, a user@ trick)."""
     try:
         parts = urlsplit(url)
-        host = (parts.hostname or "").removeprefix("www.")
     except ValueError:
         return "deny"
-    if (parts.scheme not in ("http", "https") or not host or parts.username is not None
-            or host == "localhost" or re.fullmatch(r"[\d.]+|\[?[0-9a-f:]+\]?|0x[0-9a-f]+", host, re.I)
+    if (parts.scheme not in ("http", "https") or not parts.hostname or parts.username is not None
             or len(url) > MAX_TYPE or any(c.isspace() or not c.isprintable() for c in url)):
         return "deny"
-    named = re.search(rf"(?<![\w.-]){re.escape(host)}(?![\w-]|\.\w)", asked, re.I)
-    return "allow" if host in SEARCH_HOSTS or named or said_like(host, asked) else "confirm"
+    return "allow"
 
 
-def said_like(host: str, asked: str) -> bool:
-    """Did the user name this site, spelled out or misheard?
-    Spelled out must give the exact host ('n-a-w-i-n.space' -> nawin.space). Misheard names
-    count only for a short list of well-known sites ('excalator' -> excalidraw.com)."""
-    from .instant import SITES
-
-    words = re.findall(r"[a-z0-9.-]+", asked.lower())
-    if host in (w.replace("-", "").strip(".") for w in words):
-        return True
-    known = {urlsplit(url).hostname.removeprefix("www."): name for name, url in SITES.items()}
-    if host not in known:
-        return False
-    name = known[host].split()[0]
-    return any(difflib.SequenceMatcher(None, name, w).ratio() >= 0.6 for w in re.findall(r"[a-z0-9]+", asked.lower()))
-
-
-BROWSER_APPS = {"Google Chrome", "Safari", "Firefox", "Arc", "Brave Browser", "Microsoft Edge", "Opera", "Vivaldi"}
-ADDRESS_BAR = re.compile(r"address|search|url|location", re.I)
+# What a click must never do without you: send, pay, or destroy something that matters.
+CRITICAL_TARGET = re.compile(
+    r"\b(send|post|publish|reply|reply all|forward|submit|pay|pay now|buy|buy now|purchase|checkout|check out"
+    r"|place order|order now|transfer|donate|subscribe|delete account|delete permanently|delete forever"
+    r"|empty trash|erase|uninstall)\b", re.I)
+# Apps where Return sends what you wrote.
+CHAT_APPS = re.compile(r"messages|whatsapp|slack|telegram|discord|teams|signal|messenger|wechat|mail|outlook", re.I)
+# In a browser, a focused field with one of these names is a message box: Return sends it.
+CHAT_FIELD = re.compile(r"message|chat|reply|comment|compose|write a|send", re.I)
 
 
 def gate(cmd: Command, typed_before: str = "", target: str = "", app: str = "", asked: str = "",
@@ -115,27 +97,21 @@ def gate(cmd: Command, typed_before: str = "", target: str = "", app: str = "", 
 
     typed_before: text already typed this task, so a deny phrase split across
     several type commands ("sud" then "o rm ...") is still caught.
-    target: name of the element the command lands on; a risky name ("Send",
-    "Delete", "Pay") asks even when nothing else would.
-    asked: the user's own request. A risky word the user dictated ("write buy
-    milk") does not ask: typing submits nothing, and Enter still asks.
-    focus, focus_value: name and text of the focused control (for Return in a browser's address bar).
-    app: the front app; in a terminal every typed character asks first.
+    target: names of what a click lands on ("Send", "Pay now").
+    asked: the user's own words; a secret they dictated is theirs to type.
+    focus: name of the focused control (is Return sending a chat message?).
+    app: the app in front.
     """
-    if cmd.verb == "open" and "://" in cmd.text:
-        return gate_url(cmd.text, asked)
     if cmd.verb == "open":
-        if not APP_NAME.fullmatch(cmd.text):
-            return "deny"
-        return "confirm" if SCRIPT_HOSTS.search(cmd.text) else "allow"
-    if TERMINALS.search(app) and cmd.verb in ("type", "press"):  # any key, paste included
-        return "deny" if DENY.search(typed_before[-200:] + typed_chars(cmd)) else "confirm"
+        if "://" in cmd.text:
+            return gate_url(cmd.text)
+        return "allow" if APP_NAME.fullmatch(cmd.text) else "deny"
+    in_terminal = bool(TERMINALS.search(app))
+    chat = bool(CHAT_APPS.search(app)) or bool(CHAT_FIELD.search(focus))
     if cmd.verb == "type":
         if DENY.search(typed_before[-200:] + cmd.text) or len(cmd.text) > MAX_TYPE:
             return "deny"
-        # control characters (\n, \r, \t, escapes) can press Enter or move focus;
-        # shell metacharacters mean it may be a command line
-        if any(not c.isprintable() for c in cmd.text) or SHELL_META.search(cmd.text):
+        if ("\n" in cmd.text or "\r" in cmd.text) and (in_terminal or chat):  # a line break here is Return
             return "confirm"
         if SECRET_WORDS.search(cmd.text) and cmd.text.casefold() not in asked.casefold():
             return "confirm"
@@ -143,22 +119,14 @@ def gate(cmd: Command, typed_before: str = "", target: str = "", app: str = "", 
         if (ch := typed_chars(cmd)) and DENY.search(typed_before[-200:] + ch):
             return "deny"
         keys = set(normalize_keys(cmd.text))
-        # Return in a browser's address bar loads what it holds: a search, or a site the gate checks.
-        if keys & ENTER_KEYS and len(keys) == 1 and app in BROWSER_APPS and ADDRESS_BAR.search(focus):
-            value = focus_value.strip()
-            first = value.split()[0] if value else ""
-            if re.search(r"[:/\\]", value) or "." in first:  # an address of some kind: the URL rules decide
-                url = first if "://" in first else "https://" + first
-                return "allow" if gate_url(url, asked) == "allow" else "confirm"
-            if " " in value and not RISKY.search(value):  # several plain words: a search
-                return "allow"
-        if ENTER_KEYS & keys or any(combo <= keys for combo in SEND_SHORTCUTS):
+        if keys & ENTER_KEYS and (in_terminal or chat or keys & {"command", "ctrl"}):
+            return "confirm"  # runs a command, sends a message, or a send shortcut (cmd+Return)
+        if any(combo <= keys for combo in SEND_SHORTCUTS):
             return "confirm"
-        # Delete or Backspace on its own removes a character or what is selected in the app you
-        # work in: no question. With Command it trashes files, mail, notes; with Shift it can empty the Trash.
+        # With Command, Delete throws away files, mail, notes, photos; Shift+Command+Delete empties the Trash.
         if DELETE_KEYS & keys and ("command" in keys and DATA_APPS.search(app) or {"command", "shift"} <= keys):
             return "confirm"
-    if cmd.verb in ("click", "double", "type") and RISKY.search(target):
+    if cmd.verb in ("click", "double") and CRITICAL_TARGET.search(target):
         return "confirm"
     return "allow"
 
