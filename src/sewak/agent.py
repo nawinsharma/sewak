@@ -66,7 +66,8 @@ def run_instant(cmds: list, live: bool, guard: Guard | None = None) -> bool:
 
 
 MAX_COMMANDS = 6  # per turn, as the prompt asks; stops a model that repeats itself forever
-MAX_LOOKS = 3  # camera turns do not count toward max_turns, up to this many
+MIN_ELEMENTS = 8  # fewer controls than this (games, canvases) and the model gets a screenshot
+MAX_LOOKS = 3  # camera and screenshot turns do not count toward max_turns, up to this many
 
 
 def run(task: str, model: str, live: bool, max_turns: int, effort: str, guard: Guard | None = None,
@@ -87,6 +88,7 @@ def run(task: str, model: str, live: bool, max_turns: int, effort: str, guard: G
     img = screenshot()
     photo = None  # webcam frame for the next turn, after a look
     looks = 0
+    want_picture = False  # the model asked, or the last step failed
 
     try:
         turn = 0
@@ -105,7 +107,10 @@ def run(task: str, model: str, live: bool, max_turns: int, effort: str, guard: G
             except Exception as e:  # AX is a bonus: the screenshot still works without it
                 log("ax_error", error=repr(e))
             log("ax", turn=turn, app=app_name, elements=len(els), ms=round((time.monotonic() - t_ax) * 1000))
-            context = build_context(task, app_name, els, scale, history, camera)
+            # A picture is the slow and private part of a turn: send it only when the list is not enough.
+            picture = want_picture or sum(e.role != "text" for e in els) < MIN_ELEMENTS
+            want_picture = False
+            context = build_context(task, app_name, els, scale, history, camera, picture)
             print(f"turn {turn}")
             t0 = time.monotonic()
             first_token = None
@@ -113,7 +118,7 @@ def run(task: str, model: str, live: bool, max_turns: int, effort: str, guard: G
             buf, outcome = "", None  # outcome: None | "done" | "paused" | "look" | "look again"
 
             def handle(line: str) -> str | None:
-                nonlocal typed, ran
+                nonlocal typed, ran, want_picture, looks
                 cmd = parse_line(line)
                 if cmd is None:
                     return None
@@ -124,6 +129,13 @@ def run(task: str, model: str, live: bool, max_turns: int, effort: str, guard: G
                     return "paused"
                 if cmd.verb == "look":
                     return take_photo()
+                if cmd.verb == "screenshot":
+                    if picture:
+                        history.append("screenshot   <- it is already attached")
+                        return None
+                    want_picture = True
+                    looks += looks < MAX_LOOKS
+                    return "look"
                 t_line = time.monotonic() - t0
                 verdict = execute(cmd, scale, live, guard, typed, els, front, task)
                 if verdict in ("ran", "dry"):
@@ -137,6 +149,7 @@ def run(task: str, model: str, live: bool, max_turns: int, effort: str, guard: G
                 if verdict in ("ran", "dry", "said"):
                     history.append(entry)
                 elif verdict in ("denied", "skipped", "invalid"):
+                    want_picture = True
                     history.append(f"{entry}   <- {verdict.upper()}, do something else")
                 if verdict == "done":
                     return "done"
@@ -175,9 +188,9 @@ def run(task: str, model: str, live: bool, max_turns: int, effort: str, guard: G
                 log("cmd", turn=turn, verb="look", verdict="ran")
                 return "look"
 
-            parts: list[providers.Part] = [("image", to_jpeg_b64(img))]
+            parts: list[providers.Part] = [("image", to_jpeg_b64(img))] if picture else []
             if photo is not None:  # camera photo from the last turn's look, shown once
-                parts += [("text", "Camera photo, taken just now (the screenshot is above):"),
+                parts += [("text", "Camera photo, taken just now (the user, not the screen):"),
                           ("image", to_jpeg_b64(photo))]
                 photo = None
             parts.append(("text", context))
@@ -204,7 +217,7 @@ def run(task: str, model: str, live: bool, max_turns: int, effort: str, guard: G
 
             total = time.monotonic() - t0
             log("turn", turn=turn, first_token_ms=round((first_token or 0) * 1000),
-                total_ms=round(total * 1000), outcome=outcome)
+                total_ms=round(total * 1000), outcome=outcome, picture=picture)
             print(f"  ({total:.1f}s, first token {first_token or 0:.1f}s)")
             if outcome == "done":
                 return
@@ -221,5 +234,6 @@ def run(task: str, model: str, live: bool, max_turns: int, effort: str, guard: G
     finally:
         if live:
             release_all()
+        providers.end_task()
         log("end")
         print(f"log: {log.path}")

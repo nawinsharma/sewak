@@ -95,10 +95,17 @@ task or typed text; private to your user; the last 50 runs are kept.
 | Provider | `--model` | Needs |
 |---|---|---|
 | Claude (default) | `claude-opus-5-5`, `claude-sonnet-5-5`, ... | `ant auth login` or `ANTHROPIC_API_KEY` |
+| Claude Code | `claude-code:sonnet`, `claude-code:haiku`, ... | [Claude Code](https://claude.com/claude-code) installed and signed in; no API key, uses your plan |
 | OpenAI | `openai:<model>` | `OPENAI_API_KEY` |
 | Gemini | `gemini:<model>` | `GEMINI_API_KEY` (or `GOOGLE_API_KEY`) |
 | Ollama (local) | `ollama:<model>`, e.g. `ollama:qwen2.5vl:3b` | `ollama serve` and `ollama pull <model>` |
 | LM Studio / vLLM (local) | `local:<model>` | server running; `--base-url` if not `localhost:1234` |
+
+Claude Code runs as a plain model: no tools, no MCP servers, no hooks, nothing
+saved. Sewak never reads your sign-in.
+
+Sewak sends the text of the front window's buttons, fields and labels each turn,
+and a screenshot only when that is not enough or the model asks for one.
 
 The model must accept images. Local models keep screenshots on your Mac; small
 ones are less accurate, so the element list (`click #N`) matters even more.
@@ -133,6 +140,7 @@ src/sewak/
   instant.py    everyday requests with no model call
   safety.py     deny / confirm / allow gate, key normalization
   act.py        executor: AX press/focus, mouse, keyboard, Unicode typing
+  claude_code.py  Claude through the Claude Code CLI you are signed in to
   ax.py         Accessibility element table of the front window
   screen.py     capture, change detection, JPEG encoding
   guard.py      Esc-twice stop, pause on user touch
@@ -145,7 +153,7 @@ tests/          one test file per module, no macOS needed
 ## Develop
 
 ```bash
-uv run pytest            # 46 tests, run anywhere (macOS calls are lazy-imported)
+uv run pytest            # 54 tests, run anywhere (macOS calls are lazy-imported)
 ```
 
 One feature or fix per commit; conventional commit messages (`feat:`, `fix:`, `fix(security):`).

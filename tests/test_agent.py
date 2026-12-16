@@ -1,25 +1,55 @@
+import sys
+import types
+
+import pytest
 from PIL import Image
 
-from sewak import agent
+from sewak import agent, ax
 
 
-def test_runaway_reply_is_cut_off(monkeypatch, tmp_path, capsys):
-    import sys
-    import types
+@pytest.fixture
+def fake_run(monkeypatch, tmp_path):
+    """Run one dry-run task against scripted replies; returns the parts sent each turn."""
+    def go(replies, els=(), max_turns=1):
+        sent, script = [], iter(replies)
 
+        def stream(model, system, parts, effort, base_url):
+            sent.append(parts)
+            yield from next(script)
+
+        monkeypatch.setitem(sys.modules, "pyautogui",
+                            types.SimpleNamespace(size=lambda: types.SimpleNamespace(width=100)))
+        monkeypatch.setattr(agent, "RUNS_DIR", tmp_path)
+        monkeypatch.setattr(agent, "screenshot", lambda: Image.new("RGB", (100, 100)))
+        monkeypatch.setattr(agent.ax, "elements", lambda front: ("Notes", list(els)))
+        monkeypatch.setattr(agent.ax, "front_app", lambda: (42, "Notes"))
+        monkeypatch.setattr(agent.providers, "stream", stream)
+        agent.run("x", "m", live=False, max_turns=max_turns, effort="low")
+        return [[kind for kind, _ in parts] for parts in sent]
+    return go
+
+
+BUTTONS = [ax.Element(i, "button", f"b{i}", 0, 0, 9, 9) for i in range(1, 11)]
+
+
+def test_runaway_reply_is_cut_off(fake_run, capsys):
     pulled = []
 
-    def endless(*args, **kwargs):
+    def endless():
         while True:
             pulled.append(1)
             yield "press a\n"
 
-    monkeypatch.setitem(sys.modules, "pyautogui", types.SimpleNamespace(size=lambda: types.SimpleNamespace(width=100)))
-    monkeypatch.setattr(agent, "RUNS_DIR", tmp_path)
-    monkeypatch.setattr(agent, "screenshot", lambda: Image.new("RGB", (100, 100)))
-    monkeypatch.setattr(agent.ax, "elements", lambda front: ("Notes", []))
-    monkeypatch.setattr(agent.ax, "front_app", lambda: (42, "Notes"))
-    monkeypatch.setattr(agent.providers, "stream", endless)
-    agent.run("x", "m", live=False, max_turns=1, effort="low")
+    fake_run([endless()])
     assert len(pulled) == agent.MAX_COMMANDS
     assert capsys.readouterr().out.count("press a") == agent.MAX_COMMANDS
+
+
+def test_picture_only_when_the_element_list_is_thin(fake_run):
+    assert fake_run([["done"]], BUTTONS) == [["text"]]
+    assert fake_run([["done"]], BUTTONS[:3]) == [["image", "text"]]
+
+
+def test_model_can_ask_for_a_picture(fake_run):
+    # the extra look does not use up the single dry-run turn
+    assert fake_run([["screenshot\n"], ["done"]], BUTTONS) == [["text"], ["image", "text"]]

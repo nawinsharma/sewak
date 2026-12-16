@@ -47,7 +47,7 @@ def main() -> None:
     ap.add_argument("--camera", action="store_true",
                     help="let Sewak take webcam photos when a task needs to see you (photos go to the model)")
     ap.add_argument("--model", default="claude-opus-5-5",
-                    help="claude-opus-5-5 (default), openai:<model>, gemini:<model>, ollama:<model>, local:<model>")
+                    help="claude-opus-5-5 (default), claude-code:sonnet (your Claude Code sign-in), openai:<model>, gemini:<model>, ollama:<model>, local:<model>")
     ap.add_argument("--base-url", help="server URL for local:<model> or a custom OpenAI-compatible endpoint")
     ap.add_argument("--effort", default="low", choices=["low", "medium", "high", "xhigh", "max"])
     ap.add_argument("--max-turns", type=int, help="default 15 live, 1 dry-run (nothing changes in a dry run)")

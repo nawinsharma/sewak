@@ -18,6 +18,8 @@ ACTIONABLE = {
     "AXComboBox", "AXLink", "AXMenuButton", "AXMenuItem", "AXSlider", "AXDisclosureTriangle",
     "AXIncrementor", "AXSearchField", "AXTab",
 }
+MAX_TEXTS = 80  # plain on-screen text, listed so the model can read without a screenshot
+LONG = 160  # characters kept of a text or a field's contents
 TEXT_ROLES = {"AXTextField", "AXTextArea", "AXComboBox", "AXSearchField"}
 LIST_ROLES = {"AXOutline", "AXTable", "AXList", "AXBrowser", "AXRow", "AXButton"}  # typing here writes nothing
 
@@ -32,6 +34,7 @@ class Element:
     w: float
     h: float
     ref: Any = None  # AXUIElementRef
+    value: str = ""  # what a field or the screen says; kept apart from the name the safety gate reads
 
     @property
     def center(self) -> tuple[float, float]:
@@ -55,8 +58,9 @@ def format_table(elements: list[Element], scale: float) -> str:
     lines = []
     for e in elements:
         cx, cy = e.center
-        name = clean(e.name)
-        lines.append(f'#{e.id} {e.role} "{name}" at {round(cx / scale)},{round(cy / scale)}')
+        name = clean(e.name, LONG if e.role == "text" else 60)
+        value = f" value='{clean(e.value, LONG)}'" if e.value else ""
+        lines.append(f'#{e.id} {e.role} "{name}"{value} at {round(cx / scale)},{round(cy / scale)}')
     return "\n".join(lines)
 
 
@@ -134,7 +138,7 @@ def focused(pid: int) -> tuple[str, str | None]:
     return role, value if isinstance(value, str) else None
 
 
-def elements(front: tuple[int, str] | None = None, max_nodes: int = 4000, max_elements: int = 150,
+def elements(front: tuple[int, str] | None = None, max_nodes: int = 4000, max_elements: int = 230,
              budget_s: float = 0.8) -> tuple[str, list[Element]]:
     """Walk the front app's windows. Returns (app name, visible actionable elements).
 
@@ -158,7 +162,7 @@ def elements(front: tuple[int, str] | None = None, max_nodes: int = 4000, max_el
     stack = [window] if window is not None else list(_attr(app, "AXWindows") or [])[:1]
     seen: set[tuple] = set()
     found: list[Element] = []
-    nodes = 0
+    nodes = texts = 0
     while stack and nodes < max_nodes and len(found) < max_elements and time.monotonic() < deadline:
         el = stack.pop(0)  # breadth-first: top-level controls before deep content
         nodes += 1
@@ -168,7 +172,8 @@ def elements(front: tuple[int, str] | None = None, max_nodes: int = 4000, max_el
         children = _attr(el, "AXChildren")
         if children:
             stack.extend(children)
-        if role not in ACTIONABLE:
+        is_text = role == "AXStaticText" and texts < MAX_TEXTS
+        if role not in ACTIONABLE and not is_text:
             continue
         pos, size = _attr(el, "AXPosition"), _attr(el, "AXSize")
         if pos is None or size is None:
@@ -179,16 +184,20 @@ def elements(front: tuple[int, str] | None = None, max_nodes: int = 4000, max_el
             continue
         name = next((str(v) for a in ("AXTitle", "AXDescription", "AXPlaceholderValue")
                      if (v := _attr(el, a))), "")
-        if role in TEXT_ROLES and (value := _attr(el, "AXValue")):
-            name = f"{name} value='{clean(value, 30)}'".strip()
+        value = clean(_attr(el, "AXValue") or "", LONG) if role in TEXT_ROLES or is_text else ""
+        if is_text:
+            name, value = value or name, ""
+            if not name or any(name == f.name for f in found):
+                continue  # often just the label of a button already listed
+            texts += 1
         if not name and role not in TEXT_ROLES:
             continue  # an unnamed button tells the model nothing the screenshot doesn't
         key = (role, name, round(p.x), round(p.y), round(s.width), round(s.height))
         if key in seen:
             continue
         seen.add(key)
-        found.append(Element(len(found) + 1, role.removeprefix("AX").lower(), clean(name),
-                             p.x, p.y, s.width, s.height, el))
+        found.append(Element(len(found) + 1, "text" if is_text else role.removeprefix("AX").lower(),
+                             clean(name, LONG if is_text else 60), p.x, p.y, s.width, s.height, el, value))
     return app_name, found
 
 

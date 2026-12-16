@@ -1,6 +1,7 @@
 """Model providers: one streaming interface over Claude, OpenAI, Gemini and local models.
 
     --model claude-opus-5-5            Claude (default; also anthropic:<model>)
+    --model claude-code:sonnet         Claude through your signed-in Claude Code CLI (no key)
     --model openai:<model>             OpenAI             OPENAI_API_KEY
     --model gemini:<model>             Google Gemini      GEMINI_API_KEY (or GOOGLE_API_KEY)
     --model ollama:<model>             Ollama on this Mac (no key)
@@ -22,7 +23,7 @@ OPENAI_COMPATIBLE = {
     "ollama": ("http://localhost:11434/v1", ()),
     "local": ("http://localhost:1234/v1", ()),  # LM Studio's default
 }
-VENDORS = {"anthropic", *OPENAI_COMPATIBLE}
+VENDORS = {"anthropic", "claude-code", *OPENAI_COMPATIBLE}
 
 Part = tuple[str, str]  # ("text", text) or ("image", base64 JPEG)
 
@@ -37,6 +38,8 @@ class ProviderError(Exception):
 
 def split(spec: str) -> tuple[str, str]:
     """'ollama:qwen2.5vl:3b' -> ('ollama', 'qwen2.5vl:3b'); a bare name is Claude."""
+    if spec.lower() == "claude-code":
+        return "claude-code", "sonnet"
     vendor, _, model = spec.partition(":")
     if model and vendor.lower() in VENDORS:
         return vendor.lower(), model
@@ -49,18 +52,35 @@ def stream(spec: str, system: str, parts: list[Part], effort: str = "low",
     vendor, model = split(spec)
     if vendor == "anthropic":
         yield from _anthropic(model, system, parts, effort)
+    elif vendor == "claude-code":
+        from . import claude_code
+
+        try:
+            yield from claude_code.stream(model, system, claude_content(parts), effort)
+        except claude_code.Failed as e:
+            raise ProviderError(str(e)) from None
     else:
         yield from strip_thinking(_openai_compatible(vendor, model, system, parts, base_url))
+
+
+def end_task() -> None:
+    """Forget the conversation, for providers that keep one."""
+    from . import claude_code
+
+    claude_code.close()
+
+
+def claude_content(parts: list[Part]) -> list[dict]:
+    return [
+        {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": v}} if k == "image"
+        else {"type": "text", "text": v}
+        for k, v in parts
+    ]
 
 
 def _anthropic(model: str, system: str, parts: list[Part], effort: str) -> Iterator[str]:
     import anthropic
 
-    content = [
-        {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": v}} if k == "image"
-        else {"type": "text", "text": v}
-        for k, v in parts
-    ]
     try:
         with anthropic.Anthropic().beta.messages.stream(
             model=model,
@@ -69,7 +89,7 @@ def _anthropic(model: str, system: str, parts: list[Part], effort: str) -> Itera
             output_config={"effort": effort},
             betas=["server-side-fallback-2026-07-01"],
             fallbacks="default",
-            messages=[{"role": "user", "content": content}],
+            messages=[{"role": "user", "content": claude_content(parts)}],
         ) as s:
             yield from s.text_stream
             if s.get_final_message().stop_reason == "refusal":
