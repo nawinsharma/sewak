@@ -8,6 +8,7 @@ message, {"text": ""} hides it. Never takes focus or clicks; left out of screens
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 import threading
@@ -74,16 +75,21 @@ def main() -> None:
                 pending.append(json.loads(line))
             except ValueError:
                 continue
-        pending.append(None)
+        # Sewak has gone (its end of the pipe closed): leave now, without relying on the run loop.
+        os._exit(0)
 
     def tick(timer) -> None:
+        try:
+            show_pending()
+        except Exception as e:  # never let one bad message stop the timer that hides the window
+            print(f"toast: {e!r}", file=sys.stderr)
+            panel.orderOut_(None)
+
+    def show_pending() -> None:
         import time
 
         while pending:
             message = pending.pop(0)
-            if message is None:
-                app.terminate_(None)
-                return
             text = str(message.get("text", ""))[:300]
             if not text:
                 panel.orderOut_(None)
@@ -92,7 +98,10 @@ def main() -> None:
             label.sizeToFit()
             w, h = label.frame().size.width, label.frame().size.height
             label.setFrameOrigin_((18, 12))
-            frame = NSScreen.mainScreen().visibleFrame()
+            screen = NSScreen.mainScreen() or (NSScreen.screens() or [None])[0]
+            if screen is None:  # display asleep: nothing to show on
+                continue
+            frame = screen.visibleFrame()
             panel.setFrame_display_(((frame.origin.x + (frame.size.width - w - 36) / 2,
                                       frame.origin.y + frame.size.height - h - 24 - 40), (w + 36, h + 24)), True)
             panel.orderFrontRegardless()
