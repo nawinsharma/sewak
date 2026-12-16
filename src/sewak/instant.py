@@ -41,6 +41,17 @@ def normalize(text: str) -> str:
     return _FILLER.sub("", t).strip(" .!?,")
 
 
+def split_open(text: str) -> tuple[list[Command], str] | None:
+    """'open chrome and search for x' -> (open command, 'search for x').
+
+    Opening the app needs no model, and small local models often forget to.
+    """
+    m = re.match(r"(.*?\b(?:open|launch|start) .+?)(?:,? and then|,? then|,? and|,) (.+)", " ".join(text.split()), re.I)
+    if not m or not (cmds := match(m.group(1))) or cmds[0].verb != "open":
+        return None
+    return cmds, m.group(2)
+
+
 def match(text: str) -> list[Command] | None:
     """Commands for an everyday request, or None to ask the model."""
     t = normalize(text)

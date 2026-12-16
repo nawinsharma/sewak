@@ -37,3 +37,9 @@ def test_type_takes_only_the_quoted_text():
 def test_rejects_prose_and_garbage():
     for line in ("I will click the button", "click 10", "click a b", "", "type #4", "click #x"):
         assert parse_line(line) is None, line
+
+
+def test_small_model_habits():
+    c = parse_line("press #11")
+    assert (c.verb, c.element) == ("click", 11)
+    assert parse_line("type") is None and parse_line('type ""') is None

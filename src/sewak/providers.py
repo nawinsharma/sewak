@@ -100,6 +100,7 @@ def _openai_compatible(vendor: str, model: str, system: str, parts: list[Part],
             model=model,
             messages=[{"role": "system", "content": system}, {"role": "user", "content": content}],
             stream=True,
+            **({"temperature": 0} if not key_vars else {}),  # steadier small local models; some cloud models reject it
         )
         for chunk in chunks:
             if not chunk.choices:

@@ -1,4 +1,4 @@
-from sewak.instant import match, normalize
+from sewak.instant import match, normalize, split_open
 
 
 def lines(text):
@@ -32,3 +32,12 @@ def test_real_tasks_go_to_the_model():
     for text in ("open chrome and search for weather", "open the settings page for wifi now please",
                  "how many fingers am I holding up", "scroll to the comments", "send it"):
         assert match(text) is None, text
+
+
+def test_split_open_hands_the_rest_to_the_model():
+    cmds, rest = split_open("Hey Sewak, open chrome and search for weather in London")
+    assert cmds[0].line == 'open "Google Chrome"' and rest == "search for weather in London"
+    assert split_open("open notes, then write Buy Milk")[1] == "write Buy Milk"
+    assert split_open("please open notes and write buy milk please")[1] == "write buy milk please"
+    assert split_open("search for cats and dogs") is None
+    assert split_open("open chrome") is None

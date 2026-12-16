@@ -65,11 +65,12 @@ def run_instant(cmds: list, live: bool, guard: Guard | None = None) -> bool:
     return True
 
 
+MAX_COMMANDS = 6  # per turn, as the prompt asks; stops a model that repeats itself forever
 MAX_LOOKS = 3  # camera turns do not count toward max_turns, up to this many
 
 
 def run(task: str, model: str, live: bool, max_turns: int, effort: str, guard: Guard | None = None,
-        camera: bool = False, base_url: str | None = None) -> None:
+        camera: bool = False, base_url: str | None = None, done_already: tuple[str, ...] = ()) -> None:
     import pyautogui
 
     if live:
@@ -82,7 +83,7 @@ def run(task: str, model: str, live: bool, max_turns: int, effort: str, guard: G
     log = Log()
     log("start", model=model, live=live, effort=effort)
     typed = ""  # all text typed this task, for the split-phrase deny check
-    history: list[str] = []  # commands already run, as text (no old images: cheap)
+    history: list[str] = list(done_already)  # commands already run, as text (no old images: cheap)
     img = screenshot()
     photo = None  # webcam frame for the next turn, after a look
     looks = 0
@@ -107,13 +108,15 @@ def run(task: str, model: str, live: bool, max_turns: int, effort: str, guard: G
             print(f"turn {turn}")
             t0 = time.monotonic()
             first_token = None
+            ran = 0
             buf, outcome = "", None  # outcome: None | "done" | "paused" | "look" | "look again"
 
             def handle(line: str) -> str | None:
-                nonlocal typed
+                nonlocal typed, ran
                 cmd = parse_line(line)
                 if cmd is None:
                     return None
+                ran += 1
                 if guard and guard.stopped:
                     raise Stop
                 if guard and guard.touched_since(t0):
@@ -139,7 +142,7 @@ def run(task: str, model: str, live: bool, max_turns: int, effort: str, guard: G
                 # The rest of the reply assumed this step worked and the same window: look again first.
                 if live and (verdict in ("denied", "skipped", "invalid") or cmd.verb == "open"):
                     return "look again"
-                return None
+                return "look again" if ran >= MAX_COMMANDS else None
 
             def take_photo() -> str | None:
                 nonlocal photo, looks

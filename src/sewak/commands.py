@@ -44,6 +44,10 @@ def parse_line(line: str) -> Command | None:
     if not parts or parts[0].lower() not in VERBS:
         return None
     verb, args = parts[0].lower(), parts[1:]
+    if verb == "press" and args and re.fullmatch(r"#\d+", args[0]):
+        verb = "click"  # "press #3": a button, not a key
+    if verb == "type" and not "".join(args):
+        return None
     if verb in ("click", "double", "type") and args and re.fullmatch(r"#\d+", args[0]):
         if verb == "type" and len(args) < 2:
             return None
