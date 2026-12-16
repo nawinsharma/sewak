@@ -100,19 +100,17 @@ def execute(cmd: Command, scale: float, live: bool, guard: Guard | None = None, 
             pyautogui.doubleClick(p[0], p[1])
         elif cmd.verb == "move":
             pyautogui.moveTo(p[0], p[1], duration=0.15)
-        elif cmd.verb == "drag":
+        elif cmd.verb in ("drag", "draw"):  # press, move through every point, release
+            # (pyautogui.dragTo fails on macOS with its default button)
             pyautogui.moveTo(p[0], p[1])
-            pyautogui.dragTo(p[2], p[3], duration=0.3)
-        elif cmd.verb == "draw":  # press, move through every point, release: a pen stroke
-            pyautogui.moveTo(p[0], p[1])
-            pyautogui.mouseDown()
+            pyautogui.mouseDown(button="left")
             try:
                 for x, y in zip(p[2::2], p[3::2]):
                     if guard and guard.stopped:
                         raise Stop
-                    pyautogui.moveTo(x, y, duration=0.015)
+                    pyautogui.moveTo(x, y, duration=0.3 if cmd.verb == "drag" else 0.015)
             finally:
-                pyautogui.mouseUp()
+                pyautogui.mouseUp(button="left")
         elif cmd.verb == "scroll":
             pyautogui.scroll(-cmd.nums[0])  # pyautogui: positive = up
         elif cmd.verb == "type":

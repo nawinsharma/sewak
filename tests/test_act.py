@@ -69,3 +69,20 @@ def test_label_on_a_button_does_not_hide_its_name(monkeypatch, capsys):
     for line in ("click #2", "click 50 20", "click #1"):
         execute(parse_line(line), 1.0, live=False, elements=page)
     assert capsys.readouterr().out.count("would ask") == 3
+
+
+def test_drag_and_draw_press_move_release(monkeypatch):
+    import sys
+    import types
+
+    events = []
+    fake = types.SimpleNamespace(
+        moveTo=lambda x, y, duration=0: events.append(("move", x, y)),
+        mouseDown=lambda button: events.append(("down", button)),
+        mouseUp=lambda button: events.append(("up", button)))
+    monkeypatch.setitem(sys.modules, "pyautogui", fake)
+    assert execute(parse_line("drag 1 2 3 4"), 2.0, live=True) == "ran"
+    assert events == [("move", 2, 4), ("down", "left"), ("move", 6, 8), ("up", "left")]
+    events.clear()
+    execute(parse_line("draw 0 0 5 5 9 0"), 1.0, live=True)
+    assert events == [("move", 0, 0), ("down", "left"), ("move", 5, 5), ("move", 9, 0), ("up", "left")]

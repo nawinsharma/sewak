@@ -164,7 +164,11 @@ def listen_loop(a: argparse.Namespace, max_turns: int) -> None:
             toast.show(f"“{task}”", seconds=2.5)
             if guard:
                 guard.stopped = False
-            handle(task, a, max_turns, guard)
+            try:
+                handle(task, a, max_turns, guard)
+            except Exception as e:  # one failed request must not end listening
+                print(f"   ✗ that went wrong: {type(e).__name__}: {e}")
+                toast.show("Something went wrong. Try again.", seconds=2.5)
             print("Hold Right Option for the next request.")
     except KeyboardInterrupt:
         print("\nbye")
