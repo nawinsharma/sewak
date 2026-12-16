@@ -13,12 +13,14 @@ import sys
 import threading
 
 MAX_SECONDS = 4.0
+QUESTION_SECONDS = 30.0  # a question stays until it is answered (or this long)
 
 _helper: subprocess.Popen | None = None
 
 
 def show(text: str, seconds: float = 3.5) -> None:
-    """Show text near the top of the screen for a few seconds (at most MAX_SECONDS, or until hide)."""
+    """Show text near the top of the screen for a few seconds (messages at most MAX_SECONDS,
+    questions at most QUESTION_SECONDS), or until hide()."""
     global _helper
     if _helper is None or _helper.poll() is not None:
         try:
@@ -94,7 +96,7 @@ def main() -> None:
             panel.setFrame_display_(((frame.origin.x + (frame.size.width - w - 36) / 2,
                                       frame.origin.y + frame.size.height - h - 24 - 40), (w + 36, h + 24)), True)
             panel.orderFrontRegardless()
-            hide_at[0] = time.monotonic() + min(float(message.get("seconds", 3.5)), MAX_SECONDS)
+            hide_at[0] = time.monotonic() + min(float(message.get("seconds", 3.5)), QUESTION_SECONDS)
         if panel.isVisible() and time.monotonic() > hide_at[0]:
             panel.orderOut_(None)
 

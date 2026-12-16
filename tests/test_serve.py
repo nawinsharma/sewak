@@ -75,21 +75,30 @@ def test_microphone_silence_is_recognised():
     assert not voice.silent(np.full(1600, 1e-4, dtype="float32")) and not voice.silent(np.zeros(0))
 
 
-def test_holding_the_key_while_working_interrupts():
+def test_double_tap_stops_and_yes_no():
+    import time
+
     import pytest
     Quartz = pytest.importorskip("Quartz")
     from sewak import voice
 
     p, calls = voice.PushToTalk(), []
-    p.on_press = lambda: calls.append("stop")
+    p.on_double_tap = lambda: calls.append("stop")
 
-    def key(down):
-        e = Quartz.CGEventCreateKeyboardEvent(None, 61, down)
-        Quartz.CGEventSetFlags(e, Quartz.kCGEventFlagMaskAlternate if down else 0)
-        p._on_event(Quartz.kCGEventFlagsChanged, e)
+    def tap():
+        for down in (True, False):
+            e = Quartz.CGEventCreateKeyboardEvent(None, 61, down)
+            Quartz.CGEventSetFlags(e, Quartz.kCGEventFlagMaskAlternate if down else 0)
+            p._on_event(Quartz.kCGEventFlagsChanged, e)
 
-    key(True); key(False)
-    assert calls == ["stop"]  # pressed while not recording: a running request is stopped
-    p.recording = True
-    key(True)
-    assert calls == ["stop"] and p.pressed.is_set()  # the normal press that starts listening
+    tap()
+    assert calls == []  # one tap: nothing
+    tap()
+    assert calls == ["stop"]  # two quick taps
+    time.sleep(voice.DOUBLE_TAP_S + 0.05)
+    tap()
+    assert calls == ["stop"]
+    assert p.record(timeout=0.05) is None  # nobody holds the key: gives up instead of hanging
+    for heard, ok in (("Yes.", True), ("Sure, do it", True), ("Ho", True), ("No, don't", False),
+                      ("", False), ("yes no", False), ("hmm", False)):
+        assert voice.is_yes(heard) is ok, heard

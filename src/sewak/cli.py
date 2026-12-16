@@ -136,12 +136,29 @@ def listen_loop(a: argparse.Namespace, max_turns: int) -> None:
     ptt.on_start, ptt.on_stop = started, stopped
     guard = start_guard() if a.live else None
 
-    def interrupt() -> None:  # hold the key while Sewak works: stop it and listen to the new request
+    def double_tap() -> None:  # two quick taps on Right Option while Sewak works: stop it
         if guard is not None and not guard.stopped:
             guard.stopped = True
-            print("   ⏹  stopping: say your new request", flush=True)
+            voice.chime(voice.STOP_SOUND)
+            toast.show("Stopped. Hold Right Option for a new request.", seconds=2.5)
+            print("   ⏹  stopped: hold Right Option for a new request", flush=True)
 
-    ptt.on_press = interrupt
+    ptt.on_double_tap = double_tap
+
+    def ask(question: str) -> bool:
+        """On screen, answered by voice: hold Right Option and say yes or no. No answer is a no."""
+        question = question.strip(" ⚠️\ufe0f📷")
+        print(f"   ❓ {question}  (hold Right Option, say yes or no)", flush=True)
+        voice.chime("/System/Library/Sounds/Glass.aiff")
+        toast.show(f"{question}\nHold Right Option and say yes or no", seconds=toast.QUESTION_SECONDS)
+        audio = ptt.record(timeout=toast.QUESTION_SECONDS)
+        heard = "" if audio is None else voice.transcribe(audio, a.stt_model, a.language)
+        ok = voice.is_yes(heard)
+        print(f"   heard: {heard!r} -> {'yes' if ok else 'no'}", flush=True)
+        toast.show("Okay, doing it." if ok else "Okay, not doing that.", seconds=1.5)
+        if guard:
+            guard.touched = 0.0  # answering is not touching the task
+        return ok
     terminal_show = ui._show
 
     def show(text: str, kind: str) -> None:
@@ -149,7 +166,7 @@ def listen_loop(a: argparse.Namespace, max_turns: int) -> None:
         if kind == "reply":
             toast.show(text.strip(" 💬✅"))
 
-    ui.use(show, ui._ask)
+    ui.use(show, ask)
     if not ptt.start():
         sys.exit("Could not watch the Right Option key. Grant Accessibility and Input Monitoring "
                  "to your terminal in System Settings > Privacy & Security.")
@@ -162,7 +179,7 @@ def listen_loop(a: argparse.Namespace, max_turns: int) -> None:
     threading.Thread(target=voice.load, args=(a.stt_model,), daemon=True).start()
     providers.prewarm(a.model, system_prompt(*size()), a.effort)
     print(f"Sewak is listening ({'LIVE' if a.live else 'dry-run'}). Hold Right Option and speak.")
-    print("   While it works: hold Right Option again for a new request, or press Esc twice to stop. Ctrl+C quits.")
+    print("   While it works: double-tap Right Option (or press Esc twice) to stop it. Ctrl+C quits.")
     try:
         while True:
             audio = ptt.record()

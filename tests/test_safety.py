@@ -44,7 +44,7 @@ def test_confirms_risky_text():
 
 def test_confirms_enter_and_delete_in_any_form():
     for combo in ("return", "enter", "num_enter", "kp_enter", "cmd+enter", "enter+cmd", "return+shift",
-                  "cmd+backspace", "fn+delete", "win+delete", "super+backspace", "cmd+del", "alt+forwarddelete"):
+                  "cmd+shift+backspace", "shift+win+delete"):
         assert g(f"press {combo}") == "confirm", combo
 
 
@@ -138,3 +138,12 @@ def test_return_in_the_address_bar_does_not_ask():
     assert bar("weather", app="Chrome Remote Desktop") == "confirm"
     assert gate(parse_line("press cmd+return"), app="Google Chrome", focus="Address and search bar",
                 focus_value="weather") == "confirm"
+
+
+def test_small_deletions_do_not_ask_big_ones_do():
+    for combo in ("delete", "backspace", "del", "alt+backspace", "cmd+backspace"):
+        assert gate(parse_line(f"press {combo}"), app="Google Chrome") == "allow", combo
+    for app in ("Finder", "Mail", "Notes", "Photos", "Messages"):
+        assert gate(parse_line("press cmd+delete"), app=app) == "confirm", app
+    assert gate(parse_line("press cmd+shift+backspace"), app="Finder") == "confirm"  # empty the Trash
+    assert gate(parse_line("click #1"), target="Delete account") == "confirm"

@@ -6,8 +6,10 @@ Audio never leaves the Mac: faster-whisper runs on the CPU. The model
 
 from __future__ import annotations
 
+import re
 import subprocess
 import sys
+import time
 import threading
 
 SAMPLE_RATE = 16000
@@ -78,9 +80,19 @@ def speak(text: str) -> None:
 
 
 RIGHT_OPTION = 61  # keycode
+DOUBLE_TAP_S = 0.45
 MODIFIER_NAMES = {54: "Right Command", 55: "Left Command", 56: "Left Shift", 58: "Left Option",
                   59: "Left Control", 60: "Right Shift", 62: "Right Control", 63: "Fn"}
 START_SOUND, STOP_SOUND = "/System/Library/Sounds/Tink.aiff", "/System/Library/Sounds/Pop.aiff"
+
+
+YES = re.compile(r"\b(yes|yeah|yep|yup|sure|ok|okay|do it|go ahead|allow|confirm|please do|ho|haan|han|hajur)\b", re.I)
+NO = re.compile(r"\b(no|nope|don'?t|stop|cancel|never|wait|nahi|hoina)\b", re.I)
+
+
+def is_yes(heard: str) -> bool:
+    """A clear yes, and no 'no' in it: 'yes', 'sure, do it'. Anything unclear counts as no."""
+    return bool(YES.search(heard)) and not NO.search(heard)
 
 
 def chime(path: str) -> None:
@@ -100,8 +112,9 @@ class PushToTalk:
         self.pressed = threading.Event()
         self.released = threading.Event()
         self.on_start = self.on_stop = lambda: None  # sounds, on-screen "listening"
-        self.on_press = lambda: None  # a press while a request runs: stop it, the new one comes next
+        self.on_double_tap = lambda: None  # two quick taps while a request runs: stop it
         self.recording = False
+        self._last_tap = 0.0
         self.hinted: set[int] = set()
 
     def start(self) -> bool:
@@ -123,20 +136,25 @@ class PushToTalk:
         if Quartz.CGEventGetFlags(event) & Quartz.kCGEventFlagMaskAlternate:
             self.released.clear()
             self.pressed.set()
-            if not self.recording:
-                self.on_press()
+            now = time.monotonic()
+            if not self.recording and now - self._last_tap < DOUBLE_TAP_S:
+                self.on_double_tap()
+            self._last_tap = now
         else:
             self.released.set()
 
-    def record(self):
-        """Block until the key is held, record until it is let go. Mono float32 16 kHz."""
+    def record(self, timeout: float | None = None):
+        """Block until the key is held, record until it is let go. Mono float32 16 kHz.
+        None if nobody pressed it within `timeout` seconds."""
         import numpy as np
         import sounddevice as sd
 
         if self.released.is_set():
             self.pressed.clear()  # a press that already ended (e.g. during the last task) is stale
         self.recording = True
-        self.pressed.wait()
+        if not self.pressed.wait(timeout):
+            self.recording = False
+            return None
         self.pressed.clear()
         speak("")  # stop talking when you do
         chunks: list = []

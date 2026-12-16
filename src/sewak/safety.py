@@ -29,7 +29,9 @@ APP_NAME = re.compile(r"[\w][\w .'&()+-]{0,79}")  # a plain app name: no slash, 
 SHIFTED = dict(zip("`1234567890-=[]\\;',./", '~!@#$%^&*()_+{}|:"<>?'))  # US layout
 
 ENTER_KEYS = {"return", "enter", "\n", "\r"}
-DELETE_KEYS = {"delete"}
+DELETE_KEYS = {"delete", "backspace"}
+# Apps where cmd+Delete throws away a whole file, message, note or photo, not a bit of text.
+DATA_APPS = re.compile(r"finder|mail|messages|notes|photos|reminders|calendar|contacts|music|files|outlook|slack", re.I)
 MODIFIERS = ("command", "option", "ctrl", "shift", "fn")
 KEY_ALIASES = {
     "cmd": "command", "win": "command", "super": "command", "meta": "command",
@@ -145,7 +147,11 @@ def gate(cmd: Command, typed_before: str = "", target: str = "", app: str = "", 
                 return "allow" if gate_url(url, asked) == "allow" else "confirm"
             if value and not RISKY.search(value):  # a plain search
                 return "allow"
-        if ENTER_KEYS & keys or DELETE_KEYS & keys or {"backspace", "command"} <= keys:
+        if ENTER_KEYS & keys:
+            return "confirm"
+        # Delete or Backspace on its own removes a character or what is selected in the app you
+        # work in: no question. With Command it trashes files, mail, notes; with Shift it can empty the Trash.
+        if DELETE_KEYS & keys and ("command" in keys and DATA_APPS.search(app) or {"command", "shift"} <= keys):
             return "confirm"
     if cmd.verb in ("click", "double", "type") and RISKY.search(target):
         return "confirm"
