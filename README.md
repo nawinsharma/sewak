@@ -94,6 +94,7 @@ uv run sewak --text "open Chrome and search for weather"              # dry run
 uv run sewak --live --text "open Chrome and search for weather"       # real input
 uv run --extra voice sewak --voice                                    # say it (Enter to start/stop)
 uv run --extra voice sewak --listen --live                            # stay running: hold Right Option, speak
+                                                                      # while it works: hold Right Option for a new request, Esc twice to stop
 uv run --extra voice sewak --voice --language ne                      # Nepali, Hindi (hi), Spanish (es), ...
 uv run --extra camera sewak --camera --text "how many fingers am I holding up?"
 uv run --extra voice --extra camera sewak --listen --live --camera    # everything
@@ -104,7 +105,7 @@ uv run --extra voice --extra camera sewak --listen --live --camera    # everythi
 | `--live` | off | post real mouse and keyboard input |
 | `--speak` | off | say replies aloud with the Mac's own voice |
 | `--camera` | off | allow webcam photos when a task needs to see you; asks before every photo (photos go to Claude) |
-| `--model` | `claude-opus-5-5` | see [Models](#models) |
+| `--model` | `claude-code:opus` | see [Models](#models) |
 | `--base-url` | | server URL for `local:` or another OpenAI-compatible endpoint |
 | `--effort` | `low` | `low` … `max`; higher is slower and smarter |
 | `--max-turns` | 15 live, 1 dry | turns before giving up |
@@ -182,7 +183,7 @@ tests/          one test file per module, no macOS needed
 ## Develop
 
 ```bash
-uv run pytest            # 73 tests, run anywhere (macOS calls are lazy-imported)
+uv run pytest            # 79 tests, run anywhere (macOS calls are lazy-imported)
 ```
 
 One feature or fix per commit; conventional commit messages (`feat:`, `fix:`, `fix(security):`).

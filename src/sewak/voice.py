@@ -33,22 +33,33 @@ def record_until_enter():
     return np.concatenate(chunks)[:, 0] if chunks else np.zeros(0, dtype="float32")
 
 
+HINT = "Open Calculator. Open Google Chrome, Safari, Notes, Finder, System Settings. Search, type, click, scroll."
+
+
+def load(model: str = "base") -> None:
+    """Load Whisper once (first use downloads it). Call early: loading takes a few seconds."""
+    if model in _models:
+        return
+    import logging
+
+    from faster_whisper import WhisperModel
+
+    print(f"   loading Whisper '{model}' (first run downloads it)...", file=sys.stderr)
+    logging.getLogger("faster_whisper").setLevel(logging.ERROR)
+    try:  # the Mac's graphics chip: about 2.5x faster than the processor
+        _models[model] = WhisperModel(model, device="mps")
+    except Exception:
+        _models[model] = WhisperModel(model, device="cpu", compute_type="int8")
+
+
 def transcribe(audio, model: str = "base", language: str | None = None) -> str:
     """Whisper speech-to-text. language: ISO code ("en", "ne", "hi") or None to detect."""
     if len(audio) < SAMPLE_RATE // 4:  # under 0.25 s: nothing said
         return ""
-    from faster_whisper import WhisperModel
-
-    if model not in _models:
-        print(f"   loading Whisper '{model}' (first run downloads it)...", file=sys.stderr)
-        import logging
-
-        logging.getLogger("faster_whisper").setLevel(logging.ERROR)
-        _models[model] = WhisperModel(model, device="cpu", compute_type="int8")
+    load(model)
     # Words it should expect: Whisper then hears "Calculator", not "Gelkulator".
-    hint = "Open Calculator. Open Google Chrome, Safari, Notes, Finder, System Settings. Search, type, click, scroll."
-    segments, _ = _models[model].transcribe(audio, language=language, vad_filter=True, initial_prompt=hint)
-    return " ".join(s.text.strip() for s in segments).strip()
+    segments, _ = _models[model].transcribe(audio, language=language, vad_filter=True, initial_prompt=HINT)
+    return " ".join(seg.text.strip() for seg in segments).strip()
 
 
 _speaking: subprocess.Popen | None = None
@@ -89,6 +100,8 @@ class PushToTalk:
         self.pressed = threading.Event()
         self.released = threading.Event()
         self.on_start = self.on_stop = lambda: None  # sounds, on-screen "listening"
+        self.on_press = lambda: None  # a press while a request runs: stop it, the new one comes next
+        self.recording = False
         self.hinted: set[int] = set()
 
     def start(self) -> bool:
@@ -110,6 +123,8 @@ class PushToTalk:
         if Quartz.CGEventGetFlags(event) & Quartz.kCGEventFlagMaskAlternate:
             self.released.clear()
             self.pressed.set()
+            if not self.recording:
+                self.on_press()
         else:
             self.released.set()
 
@@ -120,6 +135,7 @@ class PushToTalk:
 
         if self.released.is_set():
             self.pressed.clear()  # a press that already ended (e.g. during the last task) is stale
+        self.recording = True
         self.pressed.wait()
         self.pressed.clear()
         speak("")  # stop talking when you do
@@ -129,6 +145,7 @@ class PushToTalk:
             print("🎙  listening...", flush=True)
             self.on_start()
             self.released.wait()  # set already if the key was let go before the mic opened
+        self.recording = False
         self.on_stop()
         return np.concatenate(chunks)[:, 0] if chunks else np.zeros(0, dtype="float32")
 

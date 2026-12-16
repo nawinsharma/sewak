@@ -14,7 +14,8 @@ from .commands import parse_line
 from .guard import Guard, Stop, start_guard
 from .prompt import build_context, system_prompt
 from .safety import shown, typed_chars
-from .screen import screenshot, to_jpeg_b64, wait_for_change
+from . import screen
+from .screen import screenshot, to_jpeg_b64
 
 RUNS_DIR = Path.home() / ".sewak" / "runs"
 KEEP_RUNS = 50
@@ -38,6 +39,32 @@ class Log:
     def __call__(self, type_: str, **fields) -> None:
         self.f.write(json.dumps({"t": round(time.time(), 3), "type": type_, **fields}) + "\n")
         self.f.flush()
+
+
+def signature(front: tuple[int, str] | None) -> tuple:
+    """A cheap stand-in for a screenshot: the front app and its listed elements."""
+    try:
+        now = ax.front_app()
+        return now, ax.format_table(ax.elements(now)[1], 1.0)
+    except Exception:
+        return front, ""
+
+
+def settle(front: tuple[int, str] | None, timeout: float = 1.5, quiet: float = 0.5) -> None:
+    """After acting: wait until the window changed and holds still. Return early when nothing
+    changes (drawing on a canvas, a key the app ignores); give up waiting at `timeout`."""
+    t0 = time.monotonic()
+    first = last = signature(front)
+    changed = False
+    while time.monotonic() - t0 < timeout:
+        time.sleep(0.1)
+        now = signature(front)
+        if changed and now == last:
+            return
+        changed = changed or now != first
+        if not changed and time.monotonic() - t0 > quiet:
+            return
+        last = now
 
 
 def run_instant(cmds: list, live: bool, guard: Guard | None = None) -> bool:
@@ -70,7 +97,7 @@ def run_instant(cmds: list, live: bool, guard: Guard | None = None) -> bool:
     return True
 
 
-MAX_COMMANDS = 6  # per turn, as the prompt asks; stops a model that repeats itself forever
+MAX_COMMANDS = 10  # per turn, as the prompt asks; stops a model that repeats itself forever
 MIN_ELEMENTS = 8  # fewer controls than this (games, canvases) and the model gets a screenshot
 MAX_LOOKS = 3  # camera and screenshot turns do not count toward max_turns, up to this many
 
@@ -93,7 +120,7 @@ def run(task: str, model: str, live: bool, max_turns: int, effort: str, guard: G
     summary = ""
     typed = ""  # all text typed this task, for the split-phrase deny check
     history: list[str] = list(done_already)  # commands already run, as text (no old images: cheap)
-    img = screenshot()
+    width, height = screen.size()
     photo = None  # webcam frame for the next turn, after a look
     looks = paused = 0
     last_front = None
@@ -109,7 +136,7 @@ def run(task: str, model: str, live: bool, max_turns: int, effort: str, guard: G
                 guard.wait_quiet()
                 if guard.stopped:
                     raise Stop
-            scale = pyautogui.size().width / img.width
+            scale = pyautogui.size().width / width
             t_ax = time.monotonic()
             app_name, els = "", []
             front = last_front = ax.work_app(last_front)  # never Sewak's own terminal, which you may have clicked to answer
@@ -209,14 +236,15 @@ def run(task: str, model: str, live: bool, max_turns: int, effort: str, guard: G
                 log("cmd", turn=turn, verb="look", verdict="ran")
                 return "look"
 
-            parts: list[providers.Part] = [("image", to_jpeg_b64(img))] if picture else []
+            # A screenshot costs ~0.3 s: taken only for the turns that send one.
+            parts: list[providers.Part] = [("image", to_jpeg_b64(screenshot()))] if picture else []
             if photo is not None:  # camera photo from the last turn's look, shown once
                 parts += [("text", "Camera photo, taken just now (the user, not the screen):"),
                           ("image", to_jpeg_b64(photo))]
                 photo = None
             parts.append(("text", context))
 
-            reply = providers.stream(model, system_prompt(img.width, img.height), parts, effort, base_url)
+            reply = providers.stream(model, system_prompt(width, height), parts, effort, base_url)
             try:
                 for delta in reply:  # stream-execute: each line runs as soon as it's complete
                     if guard and guard.stopped:
@@ -258,7 +286,8 @@ def run(task: str, model: str, live: bool, max_turns: int, effort: str, guard: G
                 ui.show("  ✗ stuck: the same steps keep changing nothing", "error")
                 return ""
             t1 = time.monotonic()
-            img = wait_for_change(img) if live else screenshot()
+            if live:
+                settle(front)
             log("settle", turn=turn, ms=round((time.monotonic() - t1) * 1000))
         ui.show(f"stopped after {turn} turns")
         return ""

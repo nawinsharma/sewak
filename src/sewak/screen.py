@@ -12,8 +12,19 @@ import time
 MAX_EDGE = 1280  # screenshot long edge sent to the model
 
 
+_size: tuple[int, int] | None = None
+
+
+def size() -> tuple[int, int]:
+    """Size of a screenshot in pixels, the space the model's coordinates are in. Measured once."""
+    if _size is None:
+        screenshot()
+    return _size
+
+
 def screenshot():
     """Main display as an RGB image, long edge capped at MAX_EDGE."""
+    global _size
     from PIL import Image
 
     with tempfile.NamedTemporaryFile(suffix=".png") as f:
@@ -23,6 +34,7 @@ def screenshot():
                      "System Settings > Privacy & Security, then restart it.")
         img = Image.open(f.name).convert("RGB")
     img.thumbnail((MAX_EDGE, MAX_EDGE))
+    _size = img.size
     return img
 
 

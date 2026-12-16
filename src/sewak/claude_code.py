@@ -126,8 +126,23 @@ def stream(model: str, system: str, content: list[dict], effort: str) -> Iterato
     yield from _session.ask(content)
 
 
+def prewarm(model: str, system: str, effort: str) -> None:
+    """Start the CLI ahead of the first request: costs no tokens, saves its ~1 s start-up."""
+    global _session
+    if _session is None or _session.key != (model, system, effort):
+        close()
+        _session = Session(model, system, effort)
+
+
+def restart() -> None:
+    """End of a task: a fresh conversation, already started for the next one."""
+    if _session is not None:
+        key = _session.key
+        close()
+        prewarm(*key)
+
+
 def close() -> None:
-    """End of a task: the next one starts with a clean conversation."""
     global _session
     if _session is not None:
         _session.close()

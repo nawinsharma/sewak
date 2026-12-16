@@ -7,6 +7,7 @@ with a risky name) > allow. Nothing overrides deny.
 
 from __future__ import annotations
 
+import difflib
 import re
 from urllib.parse import urlsplit
 
@@ -79,10 +80,27 @@ def gate_url(url: str, asked: str) -> str:
             or len(url) > MAX_TYPE or any(c.isspace() or not c.isprintable() for c in url)):
         return "deny"
     named = re.search(rf"(?<![\w.-]){re.escape(host)}(?![\w-]|\.\w)", asked, re.I)
-    return "allow" if host in SEARCH_HOSTS or named else "confirm"
+    return "allow" if host in SEARCH_HOSTS or named or said_like(host, asked) else "confirm"
 
 
-def gate(cmd: Command, typed_before: str = "", target: str = "", app: str = "", asked: str = "") -> str:
+def said_like(host: str, asked: str) -> bool:
+    """Did the user name this site, even misheard or spelled out? 'excalator' -> excalidraw.com,
+    'n-a-w-i-n.space' -> nawin.space. Compares the site's main name with the user's words."""
+    name = host.split(".")[-2] if host.count(".") else host
+    if len(name) < 4:
+        return False
+    words = re.findall(r"[a-z0-9]+", asked.lower())
+    if name in "".join(words):  # spelled out letter by letter
+        return True
+    return any(difflib.SequenceMatcher(None, name, w).ratio() >= 0.6 for w in words if len(w) >= 4)
+
+
+BROWSERS = re.compile(r"chrome|safari|firefox|arc|brave|edge|opera|vivaldi", re.I)
+ADDRESS_BAR = re.compile(r"address|search|url|location", re.I)
+
+
+def gate(cmd: Command, typed_before: str = "", target: str = "", app: str = "", asked: str = "",
+         focus: str = "") -> str:
     """'deny' | 'confirm' | 'allow'.
 
     typed_before: text already typed this task, so a deny phrase split across
@@ -114,6 +132,9 @@ def gate(cmd: Command, typed_before: str = "", target: str = "", app: str = "", 
         if (ch := typed_chars(cmd)) and DENY.search(typed_before[-200:] + ch):
             return "deny"
         keys = set(normalize_keys(cmd.text))
+        # Return in a browser's address bar only loads a page: no need to ask.
+        if keys & ENTER_KEYS and len(keys) == 1 and BROWSERS.search(app) and ADDRESS_BAR.search(focus):
+            return "allow"
         if ENTER_KEYS & keys or DELETE_KEYS & keys or {"backspace", "command"} <= keys:
             return "confirm"
     if cmd.verb in ("click", "double", "type") and RISKY.search(target):

@@ -190,6 +190,16 @@ def focused(pid: int) -> tuple[str, str | None]:
     return role, value if isinstance(value, str) else None
 
 
+def focused_name(pid: int) -> str:
+    """Name of the app's focused control ("Address and search bar"), or ""."""
+    import ApplicationServices as AS
+
+    el = _attr(AS.AXUIElementCreateApplication(pid), "AXFocusedUIElement")
+    if el is None:
+        return ""
+    return str(next((v for a in ("AXTitle", "AXDescription", "AXPlaceholderValue") if (v := _attr(el, a))), ""))
+
+
 def elements(front: tuple[int, str] | None = None, max_nodes: int = 4000, max_elements: int = 230,
              budget_s: float = 0.8) -> tuple[str, list[Element]]:
     """Walk the front app's windows. Returns (app name, visible actionable elements).

@@ -47,8 +47,8 @@ def main() -> None:
     ap.add_argument("--speak", action="store_true", help="say replies aloud with the Mac's own voice")
     ap.add_argument("--camera", action="store_true",
                     help="let Sewak take webcam photos when a task needs to see you (photos go to the model)")
-    ap.add_argument("--model", default="claude-opus-5-5",
-                    help="claude-opus-5-5 (default), claude-code:sonnet (your Claude Code sign-in), openai:<model>, gemini:<model>, ollama:<model>, local:<model>")
+    ap.add_argument("--model", default="claude-code:opus",
+                    help="claude-code:opus (default: your Claude Code sign-in), claude-code:sonnet, claude-opus-5-5 (API key), openai:<model>, gemini:<model>, ollama:<model>, local:<model>")
     ap.add_argument("--base-url", help="server URL for local:<model> or a custom OpenAI-compatible endpoint")
     ap.add_argument("--effort", default="low", choices=["low", "medium", "high", "xhigh", "max"])
     ap.add_argument("--max-turns", type=int, help="default 15 live, 1 dry-run (nothing changes in a dry run)")
@@ -134,6 +134,14 @@ def listen_loop(a: argparse.Namespace, max_turns: int) -> None:
         toast.hide()
 
     ptt.on_start, ptt.on_stop = started, stopped
+    guard = start_guard() if a.live else None
+
+    def interrupt() -> None:  # hold the key while Sewak works: stop it and listen to the new request
+        if guard is not None and not guard.stopped:
+            guard.stopped = True
+            print("   ⏹  stopping: say your new request", flush=True)
+
+    ptt.on_press = interrupt
     terminal_show = ui._show
 
     def show(text: str, kind: str) -> None:
@@ -145,8 +153,16 @@ def listen_loop(a: argparse.Namespace, max_turns: int) -> None:
     if not ptt.start():
         sys.exit("Could not watch the Right Option key. Grant Accessibility and Input Monitoring "
                  "to your terminal in System Settings > Privacy & Security.")
-    guard = start_guard() if a.live else None
-    print(f"Sewak is listening ({'LIVE' if a.live else 'dry-run'}). Hold Right Option and speak. Ctrl+C quits.")
+    # Get everything slow ready now, not when you first speak.
+    import threading
+
+    from .prompt import system_prompt
+    from .screen import size
+
+    threading.Thread(target=voice.load, args=(a.stt_model,), daemon=True).start()
+    providers.prewarm(a.model, system_prompt(*size()), a.effort)
+    print(f"Sewak is listening ({'LIVE' if a.live else 'dry-run'}). Hold Right Option and speak.")
+    print("   While it works: hold Right Option again for a new request, or press Esc twice to stop. Ctrl+C quits.")
     try:
         while True:
             audio = ptt.record()

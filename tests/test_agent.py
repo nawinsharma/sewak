@@ -21,6 +21,7 @@ def fake_run(monkeypatch, tmp_path):
                             types.SimpleNamespace(size=lambda: types.SimpleNamespace(width=100)))
         monkeypatch.setattr(agent, "RUNS_DIR", tmp_path)
         monkeypatch.setattr(agent, "screenshot", lambda: Image.new("RGB", (100, 100)))
+        monkeypatch.setattr(agent.screen, "size", lambda: (100, 100))
         monkeypatch.setattr(agent.ax, "elements", lambda front: ("Notes", list(els)))
         monkeypatch.setattr(agent.ax, "front_app", lambda: (42, "Notes"))
         monkeypatch.setattr(agent.providers, "stream", stream)
@@ -60,7 +61,7 @@ def test_stuck_task_stops(monkeypatch, fake_run, capsys):
         reset=lambda: None, wait_quiet=lambda: None, stopped=False, touched_since=lambda t: False))
     monkeypatch.setattr(agent, "execute", lambda *a, **k: "ran")
     monkeypatch.setattr(agent, "release_all", lambda: None)
-    monkeypatch.setattr(agent, "wait_for_change", lambda img: img)
+    monkeypatch.setattr(agent, "settle", lambda front: None)
     run = agent.run
     monkeypatch.setattr(agent, "run", lambda *a, **k: run(*a, **{**k, "live": True}))
     turns = fake_run([["click #1\n"] for _ in range(9)], BUTTONS, max_turns=9)
@@ -86,3 +87,18 @@ def test_stop_ends_the_whole_request(monkeypatch):
     cli.handle("open chrome and find a cheap flight", args, 5, guard)
     cli.handle("open chrome and search for cats", args, 5, guard)
     assert guard.stopped and not asked_model
+
+
+def test_settle_returns_fast_when_nothing_changes(monkeypatch):
+    import time
+    monkeypatch.setattr(agent, "signature", lambda front: ("same",))
+    t0 = time.monotonic(); agent.settle(None)
+    assert time.monotonic() - t0 < 0.8
+
+
+def test_settle_waits_for_a_change_to_finish(monkeypatch):
+    import time
+    states = iter(["a", "a", "b", "c", "c"] + ["c"] * 50)
+    monkeypatch.setattr(agent, "signature", lambda front: next(states))
+    t0 = time.monotonic(); agent.settle(None)
+    assert 0.35 < time.monotonic() - t0 < 0.8

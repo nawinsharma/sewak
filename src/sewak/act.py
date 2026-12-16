@@ -55,7 +55,10 @@ def execute(cmd: Command, scale: float, live: bool, guard: Guard | None = None, 
     under = el.name if el else ""
     if cmd.verb in ("click", "double"):
         under += " | " + ax.names_at(elements, *p[:2])
-    verdict = gate(cmd, typed_before, under, target[1] if target else "", asked)
+    focus = ""
+    if live and target and cmd.verb == "press" and ENTER_KEYS & set(normalize_keys(cmd.text)):
+        focus = ax.focused_name(target[0])
+    verdict = gate(cmd, typed_before, under, target[1] if target else "", asked, focus)
     if verdict == "deny":
         ui.show(f"  ⛔ denied: {shown(cmd.line)}", "error")
         return "denied"
@@ -155,7 +158,8 @@ def execute(cmd: Command, scale: float, live: bool, guard: Guard | None = None, 
                 ui.show(f"  ✗ no app named {shown(cmd.text)!r}", "error")
                 return "invalid"
             # `open` returns before the app is in front (its name can differ: "Code")
-            ax.wait_front(lambda f: f[1].casefold() == cmd.text.casefold() or (was is not None and f[0] != was[0]))
+            if was is None or was[1].casefold() != cmd.text.casefold():  # already in front: nothing to wait for
+                ax.wait_front(lambda f: f[1].casefold() == cmd.text.casefold() or (was is not None and f[0] != was[0]), timeout=2)
     finally:
         if guard:
             guard.self_until = time.monotonic() + 0.15  # let our last events drain

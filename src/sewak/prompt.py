@@ -31,7 +31,7 @@ say "short message"       (tell the user something)
 done "summary"            (the whole task is complete)
 
 How to work:
-- Write at most 6 commands, then stop. You get a fresh view of the screen next turn.
+- Write at most 10 commands, then stop. You get a fresh view of the screen next turn.
 - End the turn after anything that changes the screen a lot (opening an app, loading a page).
 - To visit a website use open "https://site.com" (never type an address and press return).
 - To start an app use open "App name". Prefer keyboard shortcuts: cmd+l focuses the address bar, cmd+t opens a new tab.

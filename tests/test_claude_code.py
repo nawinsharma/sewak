@@ -20,8 +20,16 @@ def ask(text="hi"):
 def test_one_process_serves_a_task_and_the_next_starts_clean():
     assert "".join(ask()) == 'press cmd+t\nsay "turn 1"'
     assert "".join(ask()).endswith('"turn 2"')
-    providers.end_task()
+    pid = claude_code._session.proc.pid
+    providers.end_task()  # a fresh conversation, already started
+    assert claude_code._session.proc.pid != pid
     assert "".join(ask()).endswith('"turn 1"')
+
+
+def test_prewarm_is_reused():
+    providers.prewarm("claude-code:sonnet", "sys")
+    pid = claude_code._session.proc.pid
+    assert "".join(ask()) == 'press cmd+t\nsay "turn 1"' and claude_code._session.proc.pid == pid
 
 
 def test_rest_of_an_abandoned_reply_never_leaks_into_the_next():

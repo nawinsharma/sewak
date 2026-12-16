@@ -67,7 +67,19 @@ def end_task() -> None:
     """Forget the conversation, for providers that keep one."""
     from . import claude_code
 
-    claude_code.close()
+    claude_code.restart()
+
+
+def prewarm(spec: str, system: str, effort: str = "low") -> None:
+    """Get a model ready before the first request, where that helps."""
+    vendor, model = split(spec)
+    if vendor == "claude-code":
+        from . import claude_code
+
+        try:
+            claude_code.prewarm(model, system, effort)
+        except claude_code.Failed:
+            pass  # reported properly on the first real request
 
 
 def claude_content(parts: list[Part]) -> list[dict]:

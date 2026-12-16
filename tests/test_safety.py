@@ -111,3 +111,20 @@ def test_web_pages():
     assert go("https://google.com.evil.io/search") == "confirm"
     for bad in ("file:///etc/passwd", "javascript://x", "ssh://host", "https://google.com@evil.io", "https://"):
         assert go(bad) == "deny", bad
+
+
+def test_sites_you_named_even_misheard_do_not_ask():
+    def go(url, asked):
+        return gate(parse_line(f'open "{url}"'), asked=asked)
+    assert go("https://excalidraw.com", "Open Excalator in Chrome and draw a cat") == "allow"
+    assert go("https://nawin.space", "open the website nowin.space n-a-w-i-n.space") == "allow"
+    assert go("https://evil.example/?d=x", "open excalidraw") == "confirm"
+    assert go("https://paypa1-login.io", "draw a cat") == "confirm"
+
+
+def test_return_in_the_address_bar_does_not_ask():
+    ret = parse_line("press return")
+    assert gate(ret, app="Google Chrome", focus="Address and search bar") == "allow"
+    assert gate(ret, app="Google Chrome", focus="Message") == "confirm"  # a chat box: Return sends
+    assert gate(ret, app="Slack", focus="Search") == "confirm"
+    assert gate(parse_line("press cmd+return"), app="Google Chrome", focus="Address and search bar") == "confirm"

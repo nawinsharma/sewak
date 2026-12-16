@@ -98,9 +98,9 @@ enum Settings {
     }
 
     static let models: [(id: String, name: String)] = [
+        ("claude-code:opus", "Claude Code: Opus (smartest)"),
         ("claude-code:sonnet", "Claude Code: Sonnet"),
-        ("claude-code:haiku", "Claude Code: Haiku"),
-        ("claude-code:opus", "Claude Code: Opus"),
+        ("claude-code:haiku", "Claude Code: Haiku (fastest)"),
         ("ollama:qwen2.5vl:3b", "On this Mac: Qwen 2.5 VL 3B"),
     ]
 }

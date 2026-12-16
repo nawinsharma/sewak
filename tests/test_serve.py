@@ -73,3 +73,23 @@ def test_microphone_silence_is_recognised():
     from sewak import voice
     assert voice.silent(np.zeros(1600, dtype="float32"))
     assert not voice.silent(np.full(1600, 1e-4, dtype="float32")) and not voice.silent(np.zeros(0))
+
+
+def test_holding_the_key_while_working_interrupts():
+    import pytest
+    Quartz = pytest.importorskip("Quartz")
+    from sewak import voice
+
+    p, calls = voice.PushToTalk(), []
+    p.on_press = lambda: calls.append("stop")
+
+    def key(down):
+        e = Quartz.CGEventCreateKeyboardEvent(None, 61, down)
+        Quartz.CGEventSetFlags(e, Quartz.kCGEventFlagMaskAlternate if down else 0)
+        p._on_event(Quartz.kCGEventFlagsChanged, e)
+
+    key(True); key(False)
+    assert calls == ["stop"]  # pressed while not recording: a running request is stopped
+    p.recording = True
+    key(True)
+    assert calls == ["stop"] and p.pressed.is_set()  # the normal press that starts listening

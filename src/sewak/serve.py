@@ -22,7 +22,7 @@ from . import cli, ui
 from .guard import Guard, start_guard
 
 DECORATION = " \n✗💬✅⛔▶·⚡⏸⏹📷⚠️️"
-DEFAULT_MODEL = "claude-code:sonnet"
+DEFAULT_MODEL = "claude-code:opus"
 
 
 def friendly(text: str) -> str:
