@@ -5,8 +5,9 @@ set -eu
 cd "$(dirname "$0")"
 root=$(cd .. && pwd)
 app=build/Sewak.app
-flags="-O"
-[ "${1:-}" = "--debug" ] && flags="-Onone -D DEBUG"
+flags="-O" id=app.sewak.mac
+# a separate identity, so a test build never disturbs the real app's permissions
+[ "${1:-}" = "--debug" ] && flags="-Onone -D DEBUG" id=app.sewak.mac.debug
 
 (cd "$root" && uv sync -q --all-extras)
 rm -rf "$app"
@@ -18,7 +19,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-  <key>CFBundleIdentifier</key><string>app.sewak.mac</string>
+  <key>CFBundleIdentifier</key><string>$id</string>
   <key>CFBundleName</key><string>Sewak</string>
   <key>CFBundleExecutable</key><string>Sewak</string>
   <key>CFBundlePackageType</key><string>APPL</string>
@@ -31,4 +32,10 @@ cat > "$app/Contents/Info.plist" <<PLIST
 PLIST
 plutil -lint -s "$app/Contents/Info.plist"
 codesign --force --sign "${CODESIGN_IDENTITY:--}" "$app"
+if [ -z "${CODESIGN_IDENTITY:-}" ]; then
+  # macOS ties permissions to this exact build. Old entries would still look switched on
+  # in System Settings without working, so clear them (only Sewak's).
+  for service in ScreenCapture Accessibility ListenEvent; do tccutil reset "$service" "$id" >/dev/null 2>&1 || true; done
+  echo "Allow Sewak's permissions again from its menu: this is a new build."
+fi
 echo "Built $PWD/$app"
