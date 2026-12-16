@@ -23,36 +23,42 @@ def test_open_rejects_option_like_names():
     assert execute(parse_line('open "Photo Booth"'), 1.0, live=False) == "dry"
 
 
-def test_stale_element_list_after_app_switch(monkeypatch):
-    from sewak import act
-
-    monkeypatch.setattr(act, "current_app", lambda fallback: "Terminal")
-    assert execute(parse_line("click #1"), 1.0, live=False, elements=ELEMENTS, app="Notes") == "invalid"
-    # either app being a terminal makes typing ask (dry-run shows "would ask", verdict stays dry)
-    assert execute(parse_line('type "ls"'), 1.0, live=False, app="Notes") == "dry"
-
-
-def confirm_setup(monkeypatch, returned: bool):
+def live_setup(monkeypatch, focus=True, fields=(("", None),)):
+    """A live run with fake input: records what would be sent, in order."""
     import sys
     import types
 
     from sewak import act
 
-    sent = []
-    monkeypatch.setitem(sys.modules, "pyautogui", types.SimpleNamespace(hotkey=lambda *k: sent.append(k)))
+    sent, values = [], list(fields)
+    monkeypatch.setitem(sys.modules, "pyautogui", types.SimpleNamespace(
+        hotkey=lambda *k: sent.append(k), write=lambda s, interval: sent.append(s)))
     monkeypatch.setattr("builtins.input", lambda _: "y")
-    monkeypatch.setattr(act.ax, "front_app", lambda: (42, "Notes"))
-    monkeypatch.setattr(act.ax, "activate", lambda pid: sent.append(("activate", pid)) or returned)
+    monkeypatch.setattr(act.ax, "activate", lambda pid: sent.append(("activate", pid)) or focus)
+    monkeypatch.setattr(act.ax, "front_app", lambda: NOTES)
+    monkeypatch.setattr(act.ax, "focused", lambda pid: values.pop(0) if len(values) > 1 else values[0])
     return sent
 
 
-def test_confirm_returns_to_the_app_before_sending(monkeypatch):
-    sent = confirm_setup(monkeypatch, returned=True)
-    assert execute(parse_line("press return"), 1.0, live=True) == "ran"
-    assert sent == [("activate", 42), ("return",)]
+NOTES = (42, "Notes")
+
+
+def test_input_goes_to_the_app_the_model_saw(monkeypatch):
+    sent = live_setup(monkeypatch, fields=[("AXTextArea", ""), ("AXTextArea", "buy milk")])
+    assert execute(parse_line('type "buy milk"'), 1.0, live=True, target=NOTES) == "ran"
+    assert sent == [("activate", 42), "buy milk"]
 
 
 def test_nothing_is_sent_if_the_app_cannot_be_refocused(monkeypatch):
-    sent = confirm_setup(monkeypatch, returned=False)
-    assert execute(parse_line("press return"), 1.0, live=True) == "invalid"
+    sent = live_setup(monkeypatch, focus=False)
+    for line in ("press return", 'type "buy milk"'):
+        assert execute(parse_line(line), 1.0, live=True, target=NOTES) == "invalid"
+    assert sent == [("activate", 42)] * 2
+
+
+def test_typing_that_goes_nowhere_is_reported(monkeypatch):
+    live_setup(monkeypatch, fields=[("AXTextArea", "old")])
+    assert execute(parse_line('type "buy milk"'), 1.0, live=True, target=NOTES) == "invalid"
+    sent = live_setup(monkeypatch, fields=[("AXOutline", None)])  # a list has the focus
+    assert execute(parse_line('type "buy milk"'), 1.0, live=True, target=NOTES) == "invalid"
     assert sent == [("activate", 42)]

@@ -45,17 +45,17 @@ def run_instant(cmds: list, live: bool, guard: Guard | None = None) -> bool:
     if live:
         guard = guard or start_guard()
         guard.reset()
-    app = ""
-    try:
-        app = (ax.front_app() or (0, ""))[1]
-    except Exception:
-        pass  # no AX: the terminal rule just can't apply
+    target = ax.front_app() if live else None
     t0 = time.monotonic()
     try:
         for cmd in cmds:
-            verdict = execute(cmd, 1.0, live, guard, app=app)
+            verdict = execute(cmd, 1.0, live, guard, target=target, asked=cmd.text)  # your own words
             if verdict in ("invalid", "denied"):
                 return False
+            if verdict == "skipped":
+                return True  # you said no: do not hand it to the model instead
+            if live and cmd.verb == "open":
+                target = ax.front_app()
     except Stop:
         print("\n⏹  stopped")
     finally:
@@ -99,8 +99,9 @@ def run(task: str, model: str, live: bool, max_turns: int, effort: str, guard: G
             scale = pyautogui.size().width / img.width
             t_ax = time.monotonic()
             app_name, els = "", []
+            front = ax.front_app()
             try:
-                app_name, els = ax.elements()
+                app_name, els = ax.elements(front)
             except Exception as e:  # AX is a bonus: the screenshot still works without it
                 log("ax_error", error=repr(e))
             log("ax", turn=turn, app=app_name, elements=len(els), ms=round((time.monotonic() - t_ax) * 1000))
@@ -124,7 +125,7 @@ def run(task: str, model: str, live: bool, max_turns: int, effort: str, guard: G
                 if cmd.verb == "look":
                     return take_photo()
                 t_line = time.monotonic() - t0
-                verdict = execute(cmd, scale, live, guard, typed, els, app_name)
+                verdict = execute(cmd, scale, live, guard, typed, els, front, task)
                 if verdict in ("ran", "dry"):
                     typed = (typed + typed_chars(cmd))[-500:]
                 log("cmd", turn=turn, verb=cmd.verb, chars=len(cmd.text), verdict=verdict,
@@ -142,6 +143,8 @@ def run(task: str, model: str, live: bool, max_turns: int, effort: str, guard: G
                 # The rest of the reply assumed this step worked and the same window: look again first.
                 if live and (verdict in ("denied", "skipped", "invalid") or cmd.verb == "open"):
                     return "look again"
+                if live and verdict == "ran" and front and (ax.front_app() or front)[0] != front[0]:
+                    return "look again"  # that step switched apps (cmd+tab, a link)
                 return "look again" if ran >= MAX_COMMANDS else None
 
             def take_photo() -> str | None:

@@ -49,7 +49,12 @@ def split_open(text: str) -> tuple[list[Command], str] | None:
     m = re.match(r"(.*?\b(?:open|launch|start) .+?)(?:,? and then|,? then|,? and|,) (.+)", " ".join(text.split()), re.I)
     if not m or not (cmds := match(m.group(1))) or cmds[0].verb != "open":
         return None
-    return cmds, m.group(2)
+    rest = m.group(2)
+    if cmds[0].text == "Notes" and (note := re.fullmatch(r"(?:write|type|add|note)(?: down)? (.+)", rest, re.I)):
+        # a new note, so nothing lands in whichever old note is open
+        cmds = [*cmds, Command("press", [], text="cmd+n", line="press cmd+n"), *(match(f"type {note.group(1)}") or [])]
+        rest = ""
+    return cmds, rest
 
 
 def match(text: str) -> list[Command] | None:

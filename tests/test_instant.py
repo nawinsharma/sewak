@@ -37,7 +37,12 @@ def test_real_tasks_go_to_the_model():
 def test_split_open_hands_the_rest_to_the_model():
     cmds, rest = split_open("Hey Sewak, open chrome and search for weather in London")
     assert cmds[0].line == 'open "Google Chrome"' and rest == "search for weather in London"
-    assert split_open("open notes, then write Buy Milk")[1] == "write Buy Milk"
-    assert split_open("please open notes and write buy milk please")[1] == "write buy milk please"
+    assert split_open("open slack, then find Buy Milk")[1] == "find Buy Milk"
+    assert split_open("please open mail and find milk please")[1] == "find milk please"
     assert split_open("search for cats and dogs") is None
     assert split_open("open chrome") is None
+
+
+def test_note_goes_into_a_new_note():
+    cmds, rest = split_open("open notes and write Buy Milk")
+    assert [c.line for c in cmds] == ['open "Notes"', "press cmd+n", 'type "Buy Milk"'] and rest == ""

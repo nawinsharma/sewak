@@ -114,7 +114,7 @@ uv run sewak --model local:<model> --base-url http://localhost:1234/v1 --text ".
 | Verdict | When |
 |---|---|
 | **deny** (never runs) | typed text with `sudo`, `rm -rf`, `curl … \| sh`, `mkfs`, `dd if=`, fork bomb, `diskutil erase`, shutdown, reboot — also when split across several commands; text over 2000 chars |
-| **confirm** (asks you) | Enter / Return in any key combo; delete keys; typed text with a line break, control character, shell metacharacter or a word like send, delete, pay, password; a click on an element named Send, Delete, Pay, … |
+| **confirm** (asks you) | Enter / Return in any key combo; delete keys; typed text with a line break, control character, shell metacharacter or a word like send, delete, pay, password that you did not say yourself; a click on an element named Send, Delete, Pay, … |
 | **allow** | everything else |
 
 Screen text and element names are treated as untrusted data: sanitized, fenced
@@ -145,7 +145,7 @@ tests/          one test file per module, no macOS needed
 ## Develop
 
 ```bash
-uv run pytest            # 44 tests, run anywhere (macOS calls are lazy-imported)
+uv run pytest            # 46 tests, run anywhere (macOS calls are lazy-imported)
 ```
 
 One feature or fix per commit; conventional commit messages (`feat:`, `fix:`, `fix(security):`).

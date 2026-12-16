@@ -19,6 +19,7 @@ ACTIONABLE = {
     "AXIncrementor", "AXSearchField", "AXTab",
 }
 TEXT_ROLES = {"AXTextField", "AXTextArea", "AXComboBox", "AXSearchField"}
+LIST_ROLES = {"AXOutline", "AXTable", "AXList", "AXBrowser", "AXRow", "AXButton"}  # typing here writes nothing
 
 
 @dataclass
@@ -121,7 +122,20 @@ def activate(pid: int) -> bool:
     return wait_front(lambda front: front[0] == pid)
 
 
-def elements(max_nodes: int = 4000, max_elements: int = 150, budget_s: float = 0.8) -> tuple[str, list[Element]]:
+def focused(pid: int) -> tuple[str, str | None]:
+    """(role, text) of the app's focused control; text is None when it cannot be read. Never a password."""
+    import ApplicationServices as AS
+
+    el = _attr(AS.AXUIElementCreateApplication(pid), "AXFocusedUIElement")
+    if el is None or _attr(el, "AXSubrole") == "AXSecureTextField":
+        return "", None
+    role = str(_attr(el, "AXRole") or "")
+    value = _attr(el, "AXValue") if role in TEXT_ROLES else None
+    return role, value if isinstance(value, str) else None
+
+
+def elements(front: tuple[int, str] | None = None, max_nodes: int = 4000, max_elements: int = 150,
+             budget_s: float = 0.8) -> tuple[str, list[Element]]:
     """Walk the front app's windows. Returns (app name, visible actionable elements).
 
     Password fields are never read or listed, and nothing under them is walked.
@@ -129,7 +143,7 @@ def elements(max_nodes: int = 4000, max_elements: int = 150, budget_s: float = 0
     import ApplicationServices as AS
     import Quartz
 
-    front = front_app()
+    front = front or front_app()
     if front is None:
         return "", []
     pid, app_name = front

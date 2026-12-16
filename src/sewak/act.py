@@ -12,9 +12,11 @@ from .safety import ENTER_KEYS, gate, normalize_keys, shown
 
 
 def execute(cmd: Command, scale: float, live: bool, guard: Guard | None = None, typed_before: str = "",
-            elements: list[ax.Element] | None = None, app: str = "") -> str:
+            elements: list[ax.Element] | None = None, target: tuple[int, str] | None = None, asked: str = "") -> str:
     """Run one command. Returns verdict: ran | dry | skipped | denied | invalid | done | said.
 
+    target: (pid, name) of the app the model was looking at. Input only ever goes
+    there: it is brought back to the front first, or nothing is sent.
     scale: screenshot pixels -> screen points. Dry-run prints and posts nothing.
     """
     elements = elements or []
@@ -35,15 +37,7 @@ def execute(cmd: Command, scale: float, live: bool, guard: Guard | None = None, 
     if cmd.verb == "done":
         print(f"  ✅ {shown(cmd.text)}")
         return "done"
-    if cmd.verb in ("type", "press", "click", "double"):
-        now = current_app(app)  # the front app may have changed since the element list was read
-        if app and now != app and el is not None:
-            if cmd.element is not None:
-                print(f"  ✗ front app changed ({shown(app)} -> {shown(now)}); element list is stale")
-                return "invalid"
-            el = None  # a pixel click no longer lands on the listed element
-        app = f"{app} {now}"  # the terminal rule applies if either app is a terminal
-    verdict = gate(cmd, typed_before, el.name if el else "", app)
+    verdict = gate(cmd, typed_before, el.name if el else "", target[1] if target else "", asked)
     if verdict == "deny":
         print(f"  ⛔ denied: {shown(cmd.line)}")
         return "denied"
@@ -54,24 +48,24 @@ def execute(cmd: Command, scale: float, live: bool, guard: Guard | None = None, 
     if not live:
         print(f"  · {shown(cmd.line)}{where}" + ("  (would ask)" if verdict == "confirm" else ""))
         return "dry"
+    into = f" in {shown(target[1])}" if target else ""
     if verdict == "confirm":
-        before = ax.front_app()
         keys = set(normalize_keys(cmd.text)) if cmd.verb == "press" else set()
         if ENTER_KEYS & keys and typed_before:
             print(f"     Enter would submit: …{shown(typed_before[-80:])}")
         if {"command", "v"} <= keys:
             clip = subprocess.run(["pbpaste"], capture_output=True, text=True).stdout
             print(f"     paste would insert: {shown(clip[:120])!r}")
-        ok = input(f"  ⚠️  confirm `{shown(cmd.line)}`? [y/N] ").strip().lower() == "y"
+        ok = input(f"  ⚠️  confirm `{shown(cmd.line)}`{into}? [y/N] ").strip().lower() == "y"
         if guard:
             guard.touched = 0.0  # typing the answer is not "touching" the task
         if not ok:
             print("  skipped")
             return "skipped"
-        # Answering made the terminal the front app: go back, or the input would land in it.
-        if before is not None and not ax.activate(before[0]):
-            print(f"  ✗ could not return to {shown(before[1])}; nothing was sent")
-            return "invalid"
+    # Another app may be in front by now: the model took seconds, or you answered in the terminal.
+    if target is not None and cmd.verb != "open" and not ax.activate(target[0]):
+        print(f"  ✗ could not return to {shown(target[1])}; nothing was sent")
+        return "invalid"
     print(f"  ▶ {shown(cmd.line)}{where}")
 
     import pyautogui
@@ -96,7 +90,20 @@ def execute(cmd: Command, scale: float, live: bool, guard: Guard | None = None, 
         elif cmd.verb == "type":
             if el is not None and cmd.element is not None and not ax.focus(el):
                 pyautogui.click(p[0], p[1])
-            type_text(cmd.text, guard)
+            role, text_before = ax.focused(target[0]) if target else ("", None)
+            settle = time.monotonic() + 1.5
+            while role in ax.LIST_ROLES and time.monotonic() < settle:  # a new note or tab takes a moment to focus
+                time.sleep(0.1)
+                role, text_before = ax.focused(target[0])
+            if role in ax.LIST_ROLES:
+                print("  ✗ no text field is focused; nothing was typed")
+                return "invalid"
+            if not type_text(cmd.text, guard, target):
+                print("  ✗ another app came to the front; stopped typing")
+                return "invalid"
+            if text_before is not None and not text_changed(target[0], text_before):
+                print("  ✗ the text did not appear")
+                return "invalid"
         elif cmd.verb == "press":
             pyautogui.hotkey(*normalize_keys(cmd.text))
         elif cmd.verb == "open":
@@ -113,26 +120,31 @@ def execute(cmd: Command, scale: float, live: bool, guard: Guard | None = None, 
     return "ran"
 
 
-def current_app(fallback: str) -> str:
-    """Name of the app in front right now; the fallback where AppKit is unavailable."""
-    try:
-        return (ax.front_app() or (0, fallback))[1]
-    except Exception:
-        return fallback
+def text_changed(pid: int, before: str, timeout: float = 1.0) -> bool:
+    """Did typing reach the focused field? True as well when the field can no longer be read."""
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if ax.focused(pid)[1] != before:
+            return True
+        time.sleep(0.05)
+    return False
 
 
-def type_text(text: str, guard: Guard | None) -> None:
-    """Type in chunks so Esc-twice can cut long text short."""
+def type_text(text: str, guard: Guard | None, target: tuple[int, str] | None = None) -> bool:
+    """Type in chunks so Esc-twice can cut long text short. False if the target app lost the front."""
     import pyautogui
 
     for i in range(0, len(text), 20):
         if guard and guard.stopped:
             raise Stop
+        if target is not None and (ax.front_app() or target)[0] != target[0]:
+            return False
         chunk = text[i : i + 20]
         if chunk.isascii():
             pyautogui.write(chunk, interval=0.01)
         else:
             type_unicode(chunk)
+    return True
 
 
 def type_unicode(text: str) -> None:

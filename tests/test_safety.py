@@ -90,3 +90,12 @@ def test_open_only_plain_app_names():
     assert g('open "Script Editor"') == "confirm"
     for bad in ('open "-n /bin/sh"', 'open "/Applications/Calculator.app"', 'open "../x"', 'open ""'):
         assert g(bad) == "deny", bad
+
+
+def test_words_the_user_dictated_do_not_ask():
+    buy = parse_line('type "buy milk"')
+    assert gate(buy) == "confirm"
+    assert gate(buy, asked="open notes and write Buy Milk") == "allow"
+    assert gate(buy, asked="write buy milk", app="Terminal") == "confirm"
+    assert gate(parse_line('type "sudo ls"'), asked="type sudo ls") == "deny"
+    assert gate(parse_line("press return"), asked="press return") == "confirm"

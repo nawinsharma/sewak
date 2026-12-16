@@ -82,6 +82,8 @@ def handle(task: str, a: argparse.Namespace, max_turns: int, guard=None) -> None
     if not cmds and (parts := instant.split_open(task)):
         first, rest = parts
         if run_instant(first, a.live, guard):
+            if not rest:
+                return
             task, opened = rest, (first[0].line,)
     try:
         run(task, a.model, a.live, max_turns, a.effort, guard, camera=a.camera, base_url=a.base_url,

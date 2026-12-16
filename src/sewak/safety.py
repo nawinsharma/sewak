@@ -63,13 +63,15 @@ def typed_chars(cmd: Command) -> str:
     return ""
 
 
-def gate(cmd: Command, typed_before: str = "", target: str = "", app: str = "") -> str:
+def gate(cmd: Command, typed_before: str = "", target: str = "", app: str = "", asked: str = "") -> str:
     """'deny' | 'confirm' | 'allow'.
 
     typed_before: text already typed this task, so a deny phrase split across
     several type commands ("sud" then "o rm ...") is still caught.
     target: name of the element the command lands on; a risky name ("Send",
     "Delete", "Pay") asks even when nothing else would.
+    asked: the user's own request. A risky word the user dictated ("write buy
+    milk") does not ask: typing submits nothing, and Enter still asks.
     app: the front app; in a terminal every typed character asks first.
     """
     if cmd.verb == "open":
@@ -83,7 +85,9 @@ def gate(cmd: Command, typed_before: str = "", target: str = "", app: str = "") 
             return "deny"
         # control characters (\n, \r, \t, escapes) can press Enter or move focus;
         # shell metacharacters mean it may be a command line
-        if any(not c.isprintable() for c in cmd.text) or SHELL_META.search(cmd.text) or RISKY.search(cmd.text):
+        if any(not c.isprintable() for c in cmd.text) or SHELL_META.search(cmd.text):
+            return "confirm"
+        if RISKY.search(cmd.text) and cmd.text.casefold() not in asked.casefold():
             return "confirm"
     if cmd.verb == "press":
         if (ch := typed_chars(cmd)) and DENY.search(typed_before[-200:] + ch):
