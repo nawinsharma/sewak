@@ -65,3 +65,11 @@ def test_plain_words():
     assert f('confirm `type "rm | x"` in Terminal?') == 'Type "rm | x" in Terminal?'
     assert f('click 5 6  -> points [5, 6]  (would ask)') == "Click 5 6 (would ask first)"
     assert f('open "Notes"') == "Open Notes" and f("press cmd+n") == "Press cmd+n"
+
+
+def test_microphone_silence_is_recognised():
+    import numpy as np
+
+    from sewak import voice
+    assert voice.silent(np.zeros(1600, dtype="float32"))
+    assert not voice.silent(np.full(1600, 1e-4, dtype="float32")) and not voice.silent(np.zeros(0))

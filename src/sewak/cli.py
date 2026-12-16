@@ -121,7 +121,27 @@ def listen_loop(a: argparse.Namespace, max_turns: int) -> None:
     """Push-to-talk forever: each spoken request becomes one task."""
     from . import voice
 
+    from . import toast
+
     ptt = voice.PushToTalk()
+
+    def started() -> None:
+        voice.chime(voice.START_SOUND)
+        toast.show("🎙  Listening…", seconds=toast.MAX_SECONDS)  # hidden as soon as you let go
+
+    def stopped() -> None:
+        voice.chime(voice.STOP_SOUND)
+        toast.hide()
+
+    ptt.on_start, ptt.on_stop = started, stopped
+    terminal_show = ui._show
+
+    def show(text: str, kind: str) -> None:
+        terminal_show(text, kind)
+        if kind == "reply":
+            toast.show(text.strip(" 💬✅"))
+
+    ui.use(show, ui._ask)
     if not ptt.start():
         sys.exit("Could not watch the Right Option key. Grant Accessibility and Input Monitoring "
                  "to your terminal in System Settings > Privacy & Security.")
@@ -129,11 +149,19 @@ def listen_loop(a: argparse.Namespace, max_turns: int) -> None:
     print(f"Sewak is listening ({'LIVE' if a.live else 'dry-run'}). Hold Right Option and speak. Ctrl+C quits.")
     try:
         while True:
-            task = voice.transcribe(ptt.record(), a.stt_model, a.language)
+            audio = ptt.record()
+            if voice.silent(audio):
+                print("   the microphone gives only silence: allow Microphone for your terminal in System Settings >"
+                      " Privacy & Security, then restart the terminal")
+                toast.show("Microphone is off for Terminal: see the terminal")
+                continue
+            task = voice.transcribe(audio, a.stt_model, a.language)
             if not task:
                 print("   (heard nothing)")
+                toast.show("Didn't catch that. Hold Right Option and try again.", seconds=2.5)
                 continue
             print(f'heard: "{shown(task)}"')
+            toast.show(f"“{task}”", seconds=2.5)
             if guard:
                 guard.stopped = False
             handle(task, a, max_turns, guard)

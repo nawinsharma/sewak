@@ -62,6 +62,19 @@ def speak(text: str) -> None:
 
 
 RIGHT_OPTION = 61  # keycode
+MODIFIER_NAMES = {54: "Right Command", 55: "Left Command", 56: "Left Shift", 58: "Left Option",
+                  59: "Left Control", 60: "Right Shift", 62: "Right Control", 63: "Fn"}
+START_SOUND, STOP_SOUND = "/System/Library/Sounds/Tink.aiff", "/System/Library/Sounds/Pop.aiff"
+
+
+def chime(path: str) -> None:
+    """A short system sound, without waiting for it."""
+    subprocess.Popen(["afplay", path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def silent(audio) -> bool:
+    """Exactly zero everywhere: macOS records nothing for an app without Microphone permission."""
+    return len(audio) > 0 and not audio.any()
 
 
 class PushToTalk:
@@ -70,6 +83,8 @@ class PushToTalk:
     def __init__(self) -> None:
         self.pressed = threading.Event()
         self.released = threading.Event()
+        self.on_start = self.on_stop = lambda: None  # sounds, on-screen "listening"
+        self.hinted: set[int] = set()
 
     def start(self) -> bool:
         import Quartz
@@ -81,7 +96,11 @@ class PushToTalk:
     def _on_event(self, etype: int, event) -> None:
         import Quartz
 
-        if Quartz.CGEventGetIntegerValueField(event, Quartz.kCGKeyboardEventKeycode) != RIGHT_OPTION:
+        code = Quartz.CGEventGetIntegerValueField(event, Quartz.kCGKeyboardEventKeycode)
+        if code != RIGHT_OPTION:
+            if code in MODIFIER_NAMES and code not in self.hinted:  # once per key, so typing stays quiet
+                self.hinted.add(code)
+                print(f"   that was {MODIFIER_NAMES[code]}: hold the Option key to the RIGHT of the space bar", flush=True)
             return
         if Quartz.CGEventGetFlags(event) & Quartz.kCGEventFlagMaskAlternate:
             self.released.clear()
@@ -103,7 +122,9 @@ class PushToTalk:
         with sd.InputStream(samplerate=SAMPLE_RATE, channels=1, dtype="float32",
                             callback=lambda indata, *_: chunks.append(indata.copy())):
             print("🎙  listening...", flush=True)
+            self.on_start()
             self.released.wait()  # set already if the key was let go before the mic opened
+        self.on_stop()
         return np.concatenate(chunks)[:, 0] if chunks else np.zeros(0, dtype="float32")
 
 

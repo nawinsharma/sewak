@@ -15,7 +15,7 @@ next few clicks and keystrokes, and does them while you watch.
 - **Works in any app.** Launches and drives whatever is on your Mac: Chrome, Photo Booth, Finder, Settings.
 - **Can see you, if you let it.** With `--camera`, "watch me, how many fingers am I holding up?" takes a webcam photo and answers.
 - **Any model.** Claude, OpenAI, Gemini, or a local model on your Mac through Ollama or LM Studio.
-- **Voice that stays on your Mac.** Hold Right Option, speak, let go. Whisper transcribes locally.
+- **Voice that stays on your Mac.** Hold Right Option, speak, let go. Whisper transcribes locally. A chime tells you it is listening, and what it heard and what it answers appear on screen for a few seconds.
 - **Safe by default.** Dry-run unless you pass `--live`; asks before sending, deleting, paying or pressing Enter; never types dangerous shell commands.
 - **You stay in charge.** Esc twice stops everything; touch the mouse or keyboard and it pauses.
 
@@ -165,6 +165,7 @@ src/sewak/
   commands.py   line grammar and lenient parser
   instant.py    everyday requests with no model call
   memory.py     notes you ask it to keep
+  toast.py      short on-screen messages (its own small process)
   safety.py     deny / confirm / allow gate, key normalization
   act.py        executor: AX press/focus, mouse, keyboard, Unicode typing
   claude_code.py  Claude through the Claude Code CLI you are signed in to
@@ -181,7 +182,7 @@ tests/          one test file per module, no macOS needed
 ## Develop
 
 ```bash
-uv run pytest            # 68 tests, run anywhere (macOS calls are lazy-imported)
+uv run pytest            # 69 tests, run anywhere (macOS calls are lazy-imported)
 ```
 
 One feature or fix per commit; conventional commit messages (`feat:`, `fix:`, `fix(security):`).
