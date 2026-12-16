@@ -35,7 +35,7 @@ def execute(cmd: Command, scale: float, live: bool, guard: Guard | None = None, 
     scale: screenshot pixels -> screen points. Dry-run prints and posts nothing.
     """
     elements = elements or []
-    p = [round(n * scale) for n in cmd.nums] if cmd.verb in ("click", "double", "move", "drag") else []
+    p = [round(n * scale) for n in cmd.nums] if cmd.verb in ("click", "double", "move", "drag", "draw") else []
     el = None
     if cmd.element is not None:
         el = next((e for e in elements if e.id == cmd.element), None)
@@ -103,6 +103,16 @@ def execute(cmd: Command, scale: float, live: bool, guard: Guard | None = None, 
         elif cmd.verb == "drag":
             pyautogui.moveTo(p[0], p[1])
             pyautogui.dragTo(p[2], p[3], duration=0.3)
+        elif cmd.verb == "draw":  # press, move through every point, release: a pen stroke
+            pyautogui.moveTo(p[0], p[1])
+            pyautogui.mouseDown()
+            try:
+                for x, y in zip(p[2::2], p[3::2]):
+                    if guard and guard.stopped:
+                        raise Stop
+                    pyautogui.moveTo(x, y, duration=0.015)
+            finally:
+                pyautogui.mouseUp()
         elif cmd.verb == "scroll":
             pyautogui.scroll(-cmd.nums[0])  # pyautogui: positive = up
         elif cmd.verb == "type":

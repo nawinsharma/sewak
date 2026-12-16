@@ -3,7 +3,7 @@
     click #N | double #N | type #N "text"     act on element N of the AX table
     click X Y [right] | double X Y | move X Y | drag X1 Y1 X2 Y2
     scroll DY | type "text" | press KEY[+KEY] | wait MS | open "App" | open "https://..."
-    set #N "text" (replace a field's text) | window left|right|full|center
+    draw X1 Y1 X2 Y2 [X3 Y3 ...] (freehand stroke) | set #N "text" (replace a field's text) | window left|right|full|center
     say "message" | done "summary" | look        (look: webcam photo, next turn)
     screenshot                                   (picture of the screen, next turn)
 
@@ -17,7 +17,8 @@ import re
 import shlex
 from dataclasses import dataclass
 
-VERBS = {"click", "double", "move", "drag", "scroll", "type", "press", "wait", "say", "done", "open", "look", "screenshot", "set", "window"}
+VERBS = {"click", "double", "move", "drag", "scroll", "type", "press", "wait", "say", "done", "open", "look", "screenshot", "set", "window", "draw"}
+MAX_POINTS = 200
 WINDOW_PLACES = {"left", "right", "full", "center"}
 NUM_ARGS = {"click": 2, "double": 2, "move": 2, "drag": 4, "scroll": 1, "wait": 1}
 
@@ -64,6 +65,14 @@ def parse_line(line: str) -> Command | None:
             return None
         text = " ".join(args[1:]).replace("\\n", "\n") if verb == "type" else ""
         return Command(verb, [], text=text, element=int(args[0][1:]), line=line.strip(), replace=replace)
+    if verb == "draw":
+        try:
+            nums = [int(float(a)) for a in args]
+        except ValueError:
+            return None
+        if len(nums) < 4 or len(nums) % 2 or len(nums) > 2 * MAX_POINTS:
+            return None
+        return Command(verb, nums, line=line.strip())
     if verb in NUM_ARGS:
         try:
             nums = [int(float(a)) for a in args[: NUM_ARGS[verb]]]

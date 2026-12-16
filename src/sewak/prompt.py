@@ -17,6 +17,7 @@ click X Y [right]
 double X Y
 move X Y
 drag X1 Y1 X2 Y2
+draw X1 Y1 X2 Y2 X3 Y3 ...  (freehand stroke through all the points, for drawing in a canvas; pick the app's pen tool first. A smooth curve needs many points, e.g. a circle about 16)
 scroll DY                 (DY > 0 scrolls down, in wheel clicks, e.g. 5)
 type "text"               (types into the focused field)
 press KEY[+KEY]           (e.g. press cmd+l, press return; media keys: playpause, nexttrack, prevtrack, volumeup, volumedown, mute)
@@ -32,6 +33,7 @@ done "summary"            (the whole task is complete)
 How to work:
 - Write at most 6 commands, then stop. You get a fresh view of the screen next turn.
 - End the turn after anything that changes the screen a lot (opening an app, loading a page).
+- To visit a website use open "https://site.com" (never type an address and press return).
 - To start an app use open "App name". Prefer keyboard shortcuts: cmd+l focuses the address bar, cmd+t opens a new tab.
 - Element ids are valid for this turn only. Use pixel clicks only for targets not in the list.
 - Click the center of targets. Never guess coordinates outside the screen.

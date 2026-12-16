@@ -41,7 +41,14 @@ WINDOW = {
     "center": r"cent(?:er|re) (?:the |this )?window",
 }
 SITES = {"youtube": "https://www.youtube.com", "google": "https://www.google.com",
-         "gmail": "https://mail.google.com", "github": "https://github.com"}
+         "gmail": "https://mail.google.com", "github": "https://github.com", "excalidraw": "https://excalidraw.com",
+         "chatgpt": "https://chatgpt.com", "claude": "https://claude.ai", "figma": "https://www.figma.com",
+         "netflix": "https://www.netflix.com", "linkedin": "https://www.linkedin.com", "twitter": "https://x.com",
+         "instagram": "https://www.instagram.com", "facebook": "https://www.facebook.com",
+         "wikipedia": "https://www.wikipedia.org", "amazon": "https://www.amazon.com", "maps": "https://maps.google.com",
+         "google docs": "https://docs.google.com", "google drive": "https://drive.google.com"}
+BROWSER_NAMES = {"chrome": "Google Chrome", "google chrome": "Google Chrome", "safari": "Safari",
+                 "firefox": "Firefox", "arc": "Arc", "brave": "Brave Browser", "edge": "Microsoft Edge"}
 DOMAIN = r"(?:[a-z0-9-]+\.)+(?:com|org|net|io|ai|app|dev|co|in|np|edu|gov|uk|eu)"
 BROWSER_APPS = {"Google Chrome", "Safari", "Arc", "Firefox", "Brave Browser", "Microsoft Edge"}
 SCROLL = {None: 5, "a bit": 2, "a little": 2, "more": 8, "a lot": 15}
@@ -61,14 +68,20 @@ def installed_apps() -> tuple[str, ...]:
     return tuple(sorted({p.stem for folder in APP_FOLDERS for p in Path(folder).glob("*.app")}))
 
 
-def app_named(name: str, apps: tuple[str, ...] | None = None) -> str:
-    """The installed app a spoken name means: 'gelkulator' -> 'Calculator'. As said if nothing is close."""
+def site_named(name: str) -> str | None:
+    """A well-known website a spoken name means: 'excalator' -> excalidraw.com."""
+    close = difflib.get_close_matches(name.casefold(), SITES, n=1, cutoff=0.6)  # few sites: looser is safe
+    return SITES[close[0]] if close else None
+
+
+def app_named(name: str, apps: tuple[str, ...] | None = None) -> str | None:
+    """The installed app a spoken name means: 'gelkulator' -> 'Calculator'. None if nothing is close."""
     apps = installed_apps() if apps is None else apps
     by_name = {a.casefold(): a for a in apps}
     if name.casefold() in by_name:
         return by_name[name.casefold()]
     close = difflib.get_close_matches(name.casefold(), by_name, n=1, cutoff=0.7)
-    return by_name[close[0]] if close else name.title()
+    return by_name[close[0]] if close else None
 
 
 _FILLER = re.compile(r"^(?:(?:hey|ok|okay)\s+)?(?:sewak[,\s]+)?(?:please\s+)?|\s+please$")
@@ -140,9 +153,17 @@ def match(text: str) -> list[Command] | None:
         return [Command("scroll", [n], line=f"scroll {n}")]
     if m := re.fullmatch(r"(?:open|launch|start) ([a-z0-9][a-z0-9 .'&+-]*)", t):
         name = m.group(1).strip()
+        browser = None
+        if b := re.fullmatch(r"(.+?) (?:in|on|with|using) (?:the )?(" + "|".join(BROWSER_NAMES) + ")", name):
+            name, browser = b.group(1), BROWSER_NAMES[b.group(2)]
         if len(name.split()) <= 3 and " and " not in f" {name} ":  # "open chrome and search..." is a task
-            app = APP_ALIASES.get(name) or app_named(name)
-            return [Command("open", [], text=app, line=f'open "{app}"')]
+            in_browser = [Command("open", [], text=browser, line=f'open "{browser}"')] if browser else []
+            app = None if browser else APP_ALIASES.get(name) or app_named(name)
+            if app:
+                return [Command("open", [], text=app, line=f'open "{app}"')]
+            if site := SITES.get(name) or site_named(name):
+                return [*in_browser, *_open(site)]
+            # not an app or site we know: the model works out what was meant
     if m := re.fullmatch(r"type (.+)", text.strip().rstrip(".!?"), re.I):  # keep the user's casing
         words = m.group(1).strip().strip('"')
         return [Command("type", [], text=words, line=f'type "{words}"')]

@@ -45,7 +45,7 @@ def run_instant(cmds: list, live: bool, guard: Guard | None = None) -> bool:
     if live:
         guard = guard or start_guard()
         guard.reset()
-    target = ax.front_app() if live else None
+    target = ax.work_app() if live else None
     t0 = time.monotonic()
     try:
         for cmd in cmds:
@@ -59,7 +59,7 @@ def run_instant(cmds: list, live: bool, guard: Guard | None = None) -> bool:
             if verdict == "skipped":
                 return True  # you said no: do not hand it to the model instead
             if live and cmd.verb == "open":
-                target = ax.front_app()
+                target = ax.work_app()
     except Stop:
         ui.show("\n⏹  stopped")
         raise  # the rest of the request must not go on
@@ -96,6 +96,7 @@ def run(task: str, model: str, live: bool, max_turns: int, effort: str, guard: G
     img = screenshot()
     photo = None  # webcam frame for the next turn, after a look
     looks = paused = 0
+    last_front = None
     said = False
     last_turn, stuck = None, 0  # the same steps on the same screen: going nowhere
     want_picture = False  # the model asked, or the last step failed
@@ -111,7 +112,9 @@ def run(task: str, model: str, live: bool, max_turns: int, effort: str, guard: G
             scale = pyautogui.size().width / img.width
             t_ax = time.monotonic()
             app_name, els = "", []
-            front = ax.front_app()
+            front = last_front = ax.work_app(last_front)  # never Sewak's own terminal, which you may have clicked to answer
+            if live and front is not None and (ax.front_app() or front)[0] != front[0]:
+                ax.activate(front[0])
             try:
                 app_name, els = ax.elements(front)
             except Exception as e:  # AX is a bonus: the screenshot still works without it

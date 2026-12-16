@@ -10,6 +10,7 @@ macOS imports stay inside functions so the pure helpers test anywhere.
 from __future__ import annotations
 
 import time
+from functools import cache
 from dataclasses import dataclass
 from typing import Any
 
@@ -107,6 +108,45 @@ def front_app() -> tuple[int, str] | None:
         if w.get("kCGWindowLayer") == 0:
             return int(w["kCGWindowOwnerPID"]), str(w.get("kCGWindowOwnerName", ""))
     return None
+
+
+@cache
+def host_pid() -> int | None:
+    """The app Sewak runs inside (Terminal, iTerm...), found up the process tree; None in the Mac app.
+    Its window is where you watch Sewak, never what Sewak works on."""
+    import os
+    import subprocess
+
+    from AppKit import NSRunningApplication
+
+    pid = os.getppid()
+    for _ in range(12):
+        if pid <= 1:
+            return None
+        app = NSRunningApplication.runningApplicationWithProcessIdentifier_(pid)
+        if app is not None and app.activationPolicy() == 0:  # a regular app with a window
+            return pid
+        out = subprocess.run(["ps", "-o", "ppid=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()
+        pid = int(out) if out.isdigit() else 0
+    return None
+
+
+def work_app(last: tuple[int, str] | None = None) -> tuple[int, str] | None:
+    """The app to work on: the front one; if that is Sewak's own terminal, the app just behind it,
+    or else `last`, the one Sewak worked in before you clicked the terminal."""
+    import Quartz
+
+    front = front_app()
+    host = host_pid()
+    if front is None or host is None or front[0] != host:
+        return front
+    for w in Quartz.CGWindowListCopyWindowInfo(
+            Quartz.kCGWindowListOptionOnScreenOnly | Quartz.kCGWindowListExcludeDesktopElements,
+            Quartz.kCGNullWindowID) or []:
+        pid = int(w.get("kCGWindowOwnerPID", 0))
+        if w.get("kCGWindowLayer") == 0 and pid != host and w.get("kCGWindowOwnerName") not in ("Window Server", "Dock"):
+            return pid, str(w.get("kCGWindowOwnerName", ""))
+    return last or front
 
 
 def wait_front(wanted, timeout: float = 3.0) -> bool:

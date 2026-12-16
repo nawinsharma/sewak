@@ -50,3 +50,10 @@ def test_set_and_window():
     assert (c.verb, c.element, c.text, c.replace) == ("type", 3, "new text", True)
     assert parse_line('set "x"') is None and parse_line("window sideways") is None
     assert parse_line("window left").text == "left"
+
+
+def test_draw_path():
+    c = parse_line("draw 10 10 20 15 30 10")
+    assert (c.verb, c.nums) == ("draw", [10, 10, 20, 15, 30, 10])
+    for bad in ("draw 1 2", "draw 1 2 3", "draw a b c d", "draw " + " ".join(["1"] * 402)):
+        assert parse_line(bad) is None, bad[:20]
