@@ -7,7 +7,10 @@ commands pass the same safety gate and dry-run/live mode as everything else.
 
 from __future__ import annotations
 
+import difflib
 import re
+from functools import cache
+from pathlib import Path
 from urllib.parse import quote_plus
 
 from .commands import Command
@@ -49,6 +52,25 @@ APP_ALIASES = {
     "code": "Visual Studio Code", "mail": "Mail", "messages": "Messages", "notes": "Notes",
     "music": "Music", "photos": "Photos", "finder": "Finder", "calendar": "Calendar", "safari": "Safari",
 }
+APP_FOLDERS = ("/Applications", "/Applications/Utilities", "/System/Applications",
+               "/System/Applications/Utilities", str(Path.home() / "Applications"))
+
+
+@cache
+def installed_apps() -> tuple[str, ...]:
+    return tuple(sorted({p.stem for folder in APP_FOLDERS for p in Path(folder).glob("*.app")}))
+
+
+def app_named(name: str, apps: tuple[str, ...] | None = None) -> str:
+    """The installed app a spoken name means: 'gelkulator' -> 'Calculator'. As said if nothing is close."""
+    apps = installed_apps() if apps is None else apps
+    by_name = {a.casefold(): a for a in apps}
+    if name.casefold() in by_name:
+        return by_name[name.casefold()]
+    close = difflib.get_close_matches(name.casefold(), by_name, n=1, cutoff=0.7)
+    return by_name[close[0]] if close else name.title()
+
+
 _FILLER = re.compile(r"^(?:(?:hey|ok|okay)\s+)?(?:sewak[,\s]+)?(?:please\s+)?|\s+please$")
 
 
@@ -119,7 +141,7 @@ def match(text: str) -> list[Command] | None:
     if m := re.fullmatch(r"(?:open|launch|start) ([a-z0-9][a-z0-9 .'&+-]*)", t):
         name = m.group(1).strip()
         if len(name.split()) <= 3 and " and " not in f" {name} ":  # "open chrome and search..." is a task
-            app = APP_ALIASES.get(name, name.title())
+            app = APP_ALIASES.get(name) or app_named(name)
             return [Command("open", [], text=app, line=f'open "{app}"')]
     if m := re.fullmatch(r"type (.+)", text.strip().rstrip(".!?"), re.I):  # keep the user's casing
         words = m.group(1).strip().strip('"')

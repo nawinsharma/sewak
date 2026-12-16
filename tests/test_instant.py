@@ -64,3 +64,12 @@ def test_media_and_windows():
     assert lines("next song") == ["press nexttrack"] and lines("Volume up") == ["press volumeup"]
     assert lines("move the window to the left half") == ["window left"]
     assert lines("maximize") == ["window full"] and lines("center the window") == ["window center"]
+
+
+def test_spoken_app_names_match_installed_apps():
+    from sewak.instant import app_named
+    apps = ("Calculator", "Google Chrome", "Notes", "Photo Booth")
+    assert app_named("gelkulator", apps) == "Calculator"
+    assert app_named("calculater", apps) == "Calculator"
+    assert app_named("notes", apps) == "Notes"
+    assert app_named("spotify", apps) == "Spotify"  # not installed: left as said

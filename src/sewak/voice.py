@@ -41,8 +41,13 @@ def transcribe(audio, model: str = "base", language: str | None = None) -> str:
 
     if model not in _models:
         print(f"   loading Whisper '{model}' (first run downloads it)...", file=sys.stderr)
+        import logging
+
+        logging.getLogger("faster_whisper").setLevel(logging.ERROR)
         _models[model] = WhisperModel(model, device="cpu", compute_type="int8")
-    segments, _ = _models[model].transcribe(audio, language=language, vad_filter=True)
+    # Words it should expect: Whisper then hears "Calculator", not "Gelkulator".
+    hint = "Open Calculator. Open Google Chrome, Safari, Notes, Finder, System Settings. Search, type, click, scroll."
+    segments, _ = _models[model].transcribe(audio, language=language, vad_filter=True, initial_prompt=hint)
     return " ".join(s.text.strip() for s in segments).strip()
 
 
