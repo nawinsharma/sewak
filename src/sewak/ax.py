@@ -77,7 +77,11 @@ def _attr(el, name: str):
 def front_app() -> tuple[int, str] | None:
     """(pid, name) of the frontmost app; falls back to the owner of the top normal window."""
     from AppKit import NSWorkspace
+    from Foundation import NSDate, NSRunLoop
 
+    # AppKit only learns about app switches while the run loop runs; a command-line
+    # process never runs it, so without this the answer is frozen at launch.
+    NSRunLoop.currentRunLoop().runUntilDate_(NSDate.dateWithTimeIntervalSinceNow_(0.01))
     app = NSWorkspace.sharedWorkspace().frontmostApplication()
     if app is not None:
         return int(app.processIdentifier()), str(app.localizedName() or "")
@@ -92,6 +96,29 @@ def front_app() -> tuple[int, str] | None:
         if w.get("kCGWindowLayer") == 0:
             return int(w["kCGWindowOwnerPID"]), str(w.get("kCGWindowOwnerName", ""))
     return None
+
+
+def wait_front(wanted, timeout: float = 3.0) -> bool:
+    """Wait until wanted((pid, name)) is true of the front app."""
+    deadline = time.monotonic() + timeout
+    while True:
+        front = front_app()
+        if front is not None and wanted(front):
+            return True
+        if time.monotonic() > deadline:
+            return False
+        time.sleep(0.05)
+
+
+def activate(pid: int) -> bool:
+    """Bring an app back to the front. False if it did not get there."""
+    from AppKit import NSRunningApplication
+
+    app = NSRunningApplication.runningApplicationWithProcessIdentifier_(pid)
+    if app is None:
+        return False
+    app.activateWithOptions_(2)  # NSApplicationActivateIgnoringOtherApps
+    return wait_front(lambda front: front[0] == pid)
 
 
 def elements(max_nodes: int = 4000, max_elements: int = 150, budget_s: float = 0.8) -> tuple[str, list[Element]]:

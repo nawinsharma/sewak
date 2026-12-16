@@ -30,3 +30,29 @@ def test_stale_element_list_after_app_switch(monkeypatch):
     assert execute(parse_line("click #1"), 1.0, live=False, elements=ELEMENTS, app="Notes") == "invalid"
     # either app being a terminal makes typing ask (dry-run shows "would ask", verdict stays dry)
     assert execute(parse_line('type "ls"'), 1.0, live=False, app="Notes") == "dry"
+
+
+def confirm_setup(monkeypatch, returned: bool):
+    import sys
+    import types
+
+    from sewak import act
+
+    sent = []
+    monkeypatch.setitem(sys.modules, "pyautogui", types.SimpleNamespace(hotkey=lambda *k: sent.append(k)))
+    monkeypatch.setattr("builtins.input", lambda _: "y")
+    monkeypatch.setattr(act.ax, "front_app", lambda: (42, "Notes"))
+    monkeypatch.setattr(act.ax, "activate", lambda pid: sent.append(("activate", pid)) or returned)
+    return sent
+
+
+def test_confirm_returns_to_the_app_before_sending(monkeypatch):
+    sent = confirm_setup(monkeypatch, returned=True)
+    assert execute(parse_line("press return"), 1.0, live=True) == "ran"
+    assert sent == [("activate", 42), ("return",)]
+
+
+def test_nothing_is_sent_if_the_app_cannot_be_refocused(monkeypatch):
+    sent = confirm_setup(monkeypatch, returned=False)
+    assert execute(parse_line("press return"), 1.0, live=True) == "invalid"
+    assert sent == [("activate", 42)]

@@ -55,6 +55,7 @@ def execute(cmd: Command, scale: float, live: bool, guard: Guard | None = None, 
         print(f"  · {shown(cmd.line)}{where}" + ("  (would ask)" if verdict == "confirm" else ""))
         return "dry"
     if verdict == "confirm":
+        before = ax.front_app()
         keys = set(normalize_keys(cmd.text)) if cmd.verb == "press" else set()
         if ENTER_KEYS & keys and typed_before:
             print(f"     Enter would submit: …{shown(typed_before[-80:])}")
@@ -67,6 +68,10 @@ def execute(cmd: Command, scale: float, live: bool, guard: Guard | None = None, 
         if not ok:
             print("  skipped")
             return "skipped"
+        # Answering made the terminal the front app: go back, or the input would land in it.
+        if before is not None and not ax.activate(before[0]):
+            print(f"  ✗ could not return to {shown(before[1])}; nothing was sent")
+            return "invalid"
     print(f"  ▶ {shown(cmd.line)}{where}")
 
     import pyautogui
@@ -95,10 +100,13 @@ def execute(cmd: Command, scale: float, live: bool, guard: Guard | None = None, 
         elif cmd.verb == "press":
             pyautogui.hotkey(*normalize_keys(cmd.text))
         elif cmd.verb == "open":
+            was = ax.front_app()
             # argument list, no shell: the name is passed to `open -a` as one argument
             if subprocess.run(["open", "-a", cmd.text], capture_output=True).returncode:
                 print(f"  ✗ no app named {shown(cmd.text)!r}")
                 return "invalid"
+            # `open` returns before the app is in front (its name can differ: "Code")
+            ax.wait_front(lambda f: f[1].casefold() == cmd.text.casefold() or (was is not None and f[0] != was[0]))
     finally:
         if guard:
             guard.self_until = time.monotonic() + 0.15  # let our last events drain

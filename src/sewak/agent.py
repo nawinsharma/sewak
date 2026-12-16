@@ -107,7 +107,7 @@ def run(task: str, model: str, live: bool, max_turns: int, effort: str, guard: G
             print(f"turn {turn}")
             t0 = time.monotonic()
             first_token = None
-            buf, outcome = "", None  # outcome: None | "done" | "paused" | "look"
+            buf, outcome = "", None  # outcome: None | "done" | "paused" | "look" | "look again"
 
             def handle(line: str) -> str | None:
                 nonlocal typed
@@ -134,7 +134,12 @@ def run(task: str, model: str, live: bool, max_turns: int, effort: str, guard: G
                     history.append(entry)
                 elif verdict in ("denied", "skipped", "invalid"):
                     history.append(f"{entry}   <- {verdict.upper()}, do something else")
-                return "done" if verdict == "done" else None
+                if verdict == "done":
+                    return "done"
+                # The rest of the reply assumed this step worked and the same window: look again first.
+                if live and (verdict in ("denied", "skipped", "invalid") or cmd.verb == "open"):
+                    return "look again"
+                return None
 
             def take_photo() -> str | None:
                 nonlocal photo, looks
