@@ -84,23 +84,27 @@ def gate_url(url: str, asked: str) -> str:
 
 
 def said_like(host: str, asked: str) -> bool:
-    """Did the user name this site, even misheard or spelled out? 'excalator' -> excalidraw.com,
-    'n-a-w-i-n.space' -> nawin.space. Compares the site's main name with the user's words."""
-    name = host.split(".")[-2] if host.count(".") else host
-    if len(name) < 4:
-        return False
-    words = re.findall(r"[a-z0-9]+", asked.lower())
-    if name in "".join(words):  # spelled out letter by letter
+    """Did the user name this site, spelled out or misheard?
+    Spelled out must give the exact host ('n-a-w-i-n.space' -> nawin.space). Misheard names
+    count only for a short list of well-known sites ('excalator' -> excalidraw.com)."""
+    from .instant import SITES
+
+    words = re.findall(r"[a-z0-9.-]+", asked.lower())
+    if host in (w.replace("-", "").strip(".") for w in words):
         return True
-    return any(difflib.SequenceMatcher(None, name, w).ratio() >= 0.6 for w in words if len(w) >= 4)
+    known = {urlsplit(url).hostname.removeprefix("www."): name for name, url in SITES.items()}
+    if host not in known:
+        return False
+    name = known[host].split()[0]
+    return any(difflib.SequenceMatcher(None, name, w).ratio() >= 0.6 for w in re.findall(r"[a-z0-9]+", asked.lower()))
 
 
-BROWSERS = re.compile(r"chrome|safari|firefox|arc|brave|edge|opera|vivaldi", re.I)
+BROWSER_APPS = {"Google Chrome", "Safari", "Firefox", "Arc", "Brave Browser", "Microsoft Edge", "Opera", "Vivaldi"}
 ADDRESS_BAR = re.compile(r"address|search|url|location", re.I)
 
 
 def gate(cmd: Command, typed_before: str = "", target: str = "", app: str = "", asked: str = "",
-         focus: str = "") -> str:
+         focus: str = "", focus_value: str = "") -> str:
     """'deny' | 'confirm' | 'allow'.
 
     typed_before: text already typed this task, so a deny phrase split across
@@ -109,6 +113,7 @@ def gate(cmd: Command, typed_before: str = "", target: str = "", app: str = "", 
     "Delete", "Pay") asks even when nothing else would.
     asked: the user's own request. A risky word the user dictated ("write buy
     milk") does not ask: typing submits nothing, and Enter still asks.
+    focus, focus_value: name and text of the focused control (for Return in a browser's address bar).
     app: the front app; in a terminal every typed character asks first.
     """
     if cmd.verb == "open" and "://" in cmd.text:
@@ -132,9 +137,14 @@ def gate(cmd: Command, typed_before: str = "", target: str = "", app: str = "", 
         if (ch := typed_chars(cmd)) and DENY.search(typed_before[-200:] + ch):
             return "deny"
         keys = set(normalize_keys(cmd.text))
-        # Return in a browser's address bar only loads a page: no need to ask.
-        if keys & ENTER_KEYS and len(keys) == 1 and BROWSERS.search(app) and ADDRESS_BAR.search(focus):
-            return "allow"
+        # Return in a browser's address bar loads what it holds: a search, or a site the gate checks.
+        if keys & ENTER_KEYS and len(keys) == 1 and app in BROWSER_APPS and ADDRESS_BAR.search(focus):
+            value = focus_value.strip()
+            if value and " " not in value and "." in value:  # an address
+                url = value if "://" in value else "https://" + value
+                return "allow" if gate_url(url, asked) == "allow" else "confirm"
+            if value and not RISKY.search(value):  # a plain search
+                return "allow"
         if ENTER_KEYS & keys or DELETE_KEYS & keys or {"backspace", "command"} <= keys:
             return "confirm"
     if cmd.verb in ("click", "double", "type") and RISKY.search(target):

@@ -120,11 +120,21 @@ def test_sites_you_named_even_misheard_do_not_ask():
     assert go("https://nawin.space", "open the website nowin.space n-a-w-i-n.space") == "allow"
     assert go("https://evil.example/?d=x", "open excalidraw") == "confirm"
     assert go("https://paypa1-login.io", "draw a cat") == "confirm"
+    assert go("https://acat.io", "draw a cat") == "confirm"  # letters of your words are not a site name
+    assert go("https://nawin.space.evil.io", "open n-a-w-i-n.space") == "confirm"
+    assert go("https://excalidraw.com.evil.io", "open excalator") == "confirm"
 
 
 def test_return_in_the_address_bar_does_not_ask():
     ret = parse_line("press return")
-    assert gate(ret, app="Google Chrome", focus="Address and search bar") == "allow"
-    assert gate(ret, app="Google Chrome", focus="Message") == "confirm"  # a chat box: Return sends
-    assert gate(ret, app="Slack", focus="Search") == "confirm"
-    assert gate(parse_line("press cmd+return"), app="Google Chrome", focus="Address and search bar") == "confirm"
+
+    def bar(value, asked="", app="Google Chrome", focus="Address and search bar"):
+        return gate(ret, app=app, focus=focus, focus_value=value, asked=asked)
+    assert bar("weather in london") == "allow"  # a search
+    assert bar("nawin.space", asked="open nawin.space") == "allow"
+    assert bar("evil.example/?d=secret", asked="open nawin.space") == "confirm"  # a site you did not name
+    assert bar("") == "confirm"
+    assert bar("weather", focus="Message") == "confirm"  # a chat box: Return sends
+    assert bar("weather", app="Chrome Remote Desktop") == "confirm"
+    assert gate(parse_line("press cmd+return"), app="Google Chrome", focus="Address and search bar",
+                focus_value="weather") == "confirm"
