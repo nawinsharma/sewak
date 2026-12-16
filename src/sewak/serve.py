@@ -127,6 +127,18 @@ def main() -> None:
     ui.use(brain.show, brain.ask)
     threading.Thread(target=brain.listen, args=(sys.stdin,), daemon=True).start()
     brain.send(type="ready")
+
+    def prewarm() -> None:  # Claude and the screen size ready before the first request
+        try:
+            from . import providers
+            from .prompt import system_prompt
+            from .screen import size
+
+            providers.prewarm(DEFAULT_MODEL, system_prompt(*size()))
+        except BaseException as e:  # no Screen Recording yet, say: the first request reports it
+            print(f"prewarm skipped: {e!r}", file=sys.stderr)
+
+    threading.Thread(target=prewarm, daemon=True).start()
     while (message := brain.tasks.get()) is not None:  # main thread: AppKit needs its run loop
         brain.work(message)
 
