@@ -26,6 +26,9 @@ DENY = re.compile(
 MAX_TYPE = 2000
 # Apps where Return runs a command.
 TERMINALS = re.compile(r"terminal|iterm|warp|ghostty|alacritty|kitty|wezterm|hyper|tabby|console", re.I)
+# Apps where Command+R runs a script.
+SCRIPT_HOSTS = re.compile(r"script editor|automator|shortcuts", re.I)
+TERMINAL_RUN_KEYS = [{"ctrl", "j"}, {"ctrl", "m"}]  # in a terminal these are Return
 APP_NAME = re.compile(r"[\w][\w .'&()+-]{0,79}")  # a plain app name: no slash, no leading dash
 SHIFTED = dict(zip("`1234567890-=[]\\;',./", '~!@#$%^&*()_+{}|:"<>?'))  # US layout
 
@@ -122,6 +125,10 @@ def gate(cmd: Command, typed_before: str = "", target: str = "", app: str = "", 
         if keys & ENTER_KEYS and (in_terminal or chat or keys & {"command", "ctrl"}):
             return "confirm"  # runs a command, sends a message, or a send shortcut (cmd+Return)
         if any(combo <= keys for combo in SEND_SHORTCUTS):
+            return "confirm"
+        if in_terminal and any(combo <= keys for combo in TERMINAL_RUN_KEYS):
+            return "confirm"
+        if SCRIPT_HOSTS.search(app) and {"command", "r"} <= keys:
             return "confirm"
         # With Command, Delete throws away files, mail, notes, photos; Shift+Command+Delete empties the Trash.
         if DELETE_KEYS & keys and ("command" in keys and DATA_APPS.search(app) or {"command", "shift"} <= keys):
