@@ -13,9 +13,9 @@ from __future__ import annotations
 import argparse
 import sys
 
-from . import instant, memory, providers
+from . import instant, memory, providers, ui
 from .agent import run, run_instant
-from .guard import start_guard
+from .guard import Stop, start_guard
 from .safety import shown
 
 
@@ -90,9 +90,12 @@ def background() -> str:
 def handle(task: str, a: argparse.Namespace, max_turns: int, guard=None) -> None:
     """Everyday requests run instantly; anything else, or an instant command that failed, goes to the model."""
     if (reply := memory.command(task)) is not None:
-        print(f"  💬 {shown(reply) if chr(10) not in reply else reply}")
+        ui.show(f"  💬 {shown(reply) if chr(10) not in reply else reply}", "reply")
         return
-    result = _handle(task, a, max_turns, guard)
+    try:
+        result = _handle(task, a, max_turns, guard)
+    except Stop:
+        return
     recent.append(f"- {task}" + (f" (result: {result})" if result else ""))
 
 
@@ -131,6 +134,8 @@ def listen_loop(a: argparse.Namespace, max_turns: int) -> None:
                 print("   (heard nothing)")
                 continue
             print(f'heard: "{shown(task)}"')
+            if guard:
+                guard.stopped = False
             handle(task, a, max_turns, guard)
             print("Hold Right Option for the next request.")
     except KeyboardInterrupt:

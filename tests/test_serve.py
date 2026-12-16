@@ -1,0 +1,67 @@
+import io
+import json
+import threading
+import time
+
+from sewak import serve, ui
+
+
+def start(monkeypatch, handle):
+    """A Brain with a scripted task handler. Returns (brain, events so far)."""
+    out = io.StringIO()
+    brain = serve.Brain(out)
+    monkeypatch.setattr(ui, "_show", brain.show)
+    monkeypatch.setattr(ui, "_ask", brain.ask)
+    monkeypatch.setattr(serve.cli, "handle", handle)
+    return brain, lambda: [json.loads(line) for line in out.getvalue().splitlines()]
+
+
+def run_until_asked(brain, events, message):
+    worker = threading.Thread(target=brain.work, args=(message,), daemon=True)
+    worker.start()
+    while not any(e["type"] == "ask" for e in events()):
+        time.sleep(0.01)
+    return worker
+
+
+def asks(task, args, turns, guard):
+    ui.show("  💬 result: " + str(ui.ask("  ⚠️  confirm `press return` in Notes?")), "reply")
+
+
+def test_question_reaches_the_app_and_only_its_own_answer_counts(monkeypatch):
+    brain, events = start(monkeypatch, asks)
+    worker = run_until_asked(brain, events, {"text": "x"})
+    brain.listen(io.StringIO('not json\n{"type":"answer","id":99,"ok":true}\n{"type":"answer","id":1,"ok":true}\n'))
+    worker.join(2)
+    assert events() == [
+        {"type": "ask", "id": 1, "text": "Press return in Notes?"},
+        {"type": "line", "kind": "reply", "text": "result: True"},
+        {"type": "finished"},
+    ]
+
+
+def test_stop_answers_no_and_stays_stopped(monkeypatch):
+    brain, events = start(monkeypatch, asks)
+    worker = run_until_asked(brain, events, {"text": "x"})
+    brain.stop()
+    worker.join(2)
+    assert events()[1]["text"] == "result: False"
+    assert brain.ask("again?") is False
+
+
+def test_a_fatal_problem_is_reported_not_fatal(monkeypatch):
+    def fails(*args):
+        raise SystemExit("Grant Screen Recording")
+    brain, events = start(monkeypatch, fails)
+    brain.work({"text": "x"})
+    assert events() == [{"type": "line", "kind": "error", "text": "Grant Screen Recording"}, {"type": "finished"}]
+
+
+def test_plain_words():
+    f = serve.friendly
+    assert f('click #7  -> #7 button "Send"') == "Click “Send”"
+    assert f('type #3 "hi there"  -> #3 textfield "Message"') == 'Type "hi there" into “Message”'
+    assert f('confirm `click #7`  -> #7 button "Pay $5" in Shop?') == "Click “Pay $5” in Shop?"
+    assert f('confirm `type "rm | x"` in Terminal?') == 'Type "rm | x" in Terminal?'
+    assert f('click 5 6  -> points [5, 6]  (would ask)') == "Click 5 6 (would ask first)"
+    assert f('open "Notes"') == "Open Notes" and f("press cmd+n") == "Press cmd+n"

@@ -66,3 +66,23 @@ def test_stuck_task_stops(monkeypatch, fake_run, capsys):
     turns = fake_run([["click #1\n"] for _ in range(9)], BUTTONS, max_turns=9)
     assert len(turns) == 3 and "stuck" in capsys.readouterr().out
     assert turns[2] == ["image", "text"]  # it got a picture before giving up
+
+
+def test_stop_ends_the_whole_request(monkeypatch):
+    from sewak import cli
+    from sewak.guard import Guard
+
+    guard, asked_model = Guard(), []
+
+    def stop_while_opening(cmd, *args, **kwargs):
+        guard.stopped = True  # Esc twice while the app is opening
+        return "ran"
+
+    monkeypatch.setattr(agent, "execute", stop_while_opening)
+    monkeypatch.setattr(agent, "release_all", lambda: None)
+    monkeypatch.setattr(agent.ax, "front_app", lambda: (1, "Chrome"))
+    monkeypatch.setattr(cli, "run", lambda *a, **k: asked_model.append(a))
+    args = types.SimpleNamespace(live=True, model="m", effort="low", camera=False, base_url=None, speak=False)
+    cli.handle("open chrome and find a cheap flight", args, 5, guard)
+    cli.handle("open chrome and search for cats", args, 5, guard)
+    assert guard.stopped and not asked_model

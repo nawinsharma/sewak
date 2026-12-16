@@ -19,8 +19,8 @@ def screenshot():
     with tempfile.NamedTemporaryFile(suffix=".png") as f:
         # macOS native capture, physical pixels (Retina = 2x points)
         if subprocess.run(["screencapture", "-x", "-m", f.name]).returncode:
-            sys.exit("Screen capture failed. Grant Screen Recording to your terminal in "
-                     "System Settings > Privacy & Security, then restart the terminal.")
+            sys.exit("Screen capture failed. Allow Screen Recording for Sewak (or your terminal, if you run it there) in "
+                     "System Settings > Privacy & Security, then restart it.")
         img = Image.open(f.name).convert("RGB")
     img.thumbnail((MAX_EDGE, MAX_EDGE))
     return img

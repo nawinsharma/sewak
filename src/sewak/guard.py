@@ -34,8 +34,8 @@ class Guard:
         return start_tap(kinds, self._on_event)
 
     def reset(self) -> None:
-        """Fresh state for the next task (listen mode reuses one guard)."""
-        self.stopped = False
+        """Forget earlier touches when a new stage starts. A stop is kept: it ends the
+        whole request, and only the next request clears it."""
         self.touched = 0.0
         self._last_esc = 0.0
 
@@ -67,6 +67,6 @@ class Guard:
 def start_guard() -> Guard:
     guard = Guard()
     if not guard.start():
-        sys.exit("Could not watch the keyboard (Esc-twice stop). Grant Accessibility and Input "
-                 "Monitoring to your terminal in System Settings > Privacy & Security. Refusing to run live.")
+        sys.exit("Could not watch the keyboard (Esc-twice stop). Allow Accessibility and Input "
+                 "Monitoring for Sewak (or your terminal, if you run it there) in System Settings > Privacy & Security. Refusing to run live.")
     return guard

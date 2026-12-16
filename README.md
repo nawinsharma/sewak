@@ -67,6 +67,26 @@ Grant your terminal these in **System Settings > Privacy & Security**, then rest
 | Microphone | voice input (only with `--voice` / `--listen`) |
 | Camera | webcam photos (only with `--camera`) |
 
+## Mac app (early)
+
+A menu-bar app over the same Python code. Needs Xcode's command line tools
+(`xcode-select --install`).
+
+```bash
+app/build.sh && open app/build/Sewak.app
+```
+
+Press **⌃⌥Space** in any app, type what you want, press Return. Progress, Stop
+and Allow / Don't allow appear at the top right. From the menu-bar icon:
+
+- **Permissions**: allow Screen Recording, Accessibility and Input Monitoring for Sewak, then quit and reopen it.
+- **Control my Mac**: off at first, so Sewak only shows what it would do.
+- **Model**: Claude Code by default; pick another or type one.
+
+The app is signed for this Mac only, so macOS asks for the permissions again after
+each rebuild. Changes to the Python code need no rebuild, just reopen the app. It
+uses this folder's `.venv`, so keep the folder where it is.
+
 ## Use
 
 ```bash
@@ -136,6 +156,8 @@ Password fields are never read or listed.
 
 ```
 src/sewak/
+  ui.py         shows lines and asks yes/no: in the terminal, or in the app
+  serve.py      the brain behind the Mac app (JSON lines over a pipe, no network port)
   cli.py        command line: --text, --voice, --listen
   agent.py      the loop: screenshot -> Claude -> stream-execute -> wait for screen
   prompt.py     system prompt and per-turn context
@@ -152,13 +174,14 @@ src/sewak/
   voice.py      microphone, push-to-talk, local Whisper
   camera.py     webcam snapshot for look (opt-in with --camera)
   tap.py        macOS event tap shared by guard and push-to-talk
+app/            the Mac app (Swift): menu bar, text box, progress panel
 tests/          one test file per module, no macOS needed
 ```
 
 ## Develop
 
 ```bash
-uv run pytest            # 63 tests, run anywhere (macOS calls are lazy-imported)
+uv run pytest            # 68 tests, run anywhere (macOS calls are lazy-imported)
 ```
 
 One feature or fix per commit; conventional commit messages (`feat:`, `fix:`, `fix(security):`).
@@ -166,4 +189,4 @@ One feature or fix per commit; conventional commit messages (`feat:`, `fix:`, `f
 ## Status
 
 Early. macOS only. Next: spoken replies, an on-screen cursor showing where Sewak will act,
-then a menu-bar app.
+voice in the Mac app, and a signed download.

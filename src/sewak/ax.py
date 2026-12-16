@@ -129,6 +129,12 @@ def activate(pid: int) -> bool:
     if app is None:
         return False
     app.activateWithOptions_(2)  # NSApplicationActivateIgnoringOtherApps
+    if wait_front(lambda front: front[0] == pid, timeout=0.7):
+        return True
+    # macOS may ignore a background process; Accessibility can still do it.
+    import ApplicationServices as AS
+
+    AS.AXUIElementSetAttributeValue(AS.AXUIElementCreateApplication(pid), "AXFrontmost", True)
     return wait_front(lambda front: front[0] == pid)
 
 

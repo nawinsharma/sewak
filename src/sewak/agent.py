@@ -8,7 +8,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import ax, providers
+from . import ax, providers, ui
 from .act import execute, release_all
 from .commands import parse_line
 from .guard import Guard, Stop, start_guard
@@ -49,7 +49,11 @@ def run_instant(cmds: list, live: bool, guard: Guard | None = None) -> bool:
     t0 = time.monotonic()
     try:
         for cmd in cmds:
+            if guard and guard.stopped:
+                raise Stop
             verdict = execute(cmd, 1.0, live, guard, target=target, asked=cmd.text)  # your own words
+            if guard and guard.stopped:
+                raise Stop
             if verdict in ("invalid", "denied"):
                 return False
             if verdict == "skipped":
@@ -57,11 +61,12 @@ def run_instant(cmds: list, live: bool, guard: Guard | None = None) -> bool:
             if live and cmd.verb == "open":
                 target = ax.front_app()
     except Stop:
-        print("\n⏹  stopped")
+        ui.show("\n⏹  stopped")
+        raise  # the rest of the request must not go on
     finally:
         if live:
             release_all()
-    print(f"  ⚡ instant ({(time.monotonic() - t0) * 1000:.0f} ms, no model)")
+    ui.show(f"  ⚡ instant ({(time.monotonic() - t0) * 1000:.0f} ms, no model)", "step")
     return True
 
 
@@ -79,7 +84,7 @@ def run(task: str, model: str, live: bool, max_turns: int, effort: str, guard: G
     if live:
         guard = guard or start_guard()
         guard.reset()
-        print("Esc twice stops. Touching mouse/keyboard pauses.")
+        ui.show("Esc twice stops. Touching mouse/keyboard pauses.")
     else:
         guard = None
 
@@ -116,7 +121,7 @@ def run(task: str, model: str, live: bool, max_turns: int, effort: str, guard: G
             picture = want_picture or sum(e.role != "text" for e in els) < MIN_ELEMENTS
             want_picture = False
             context = build_context(task, app_name, els, scale, history, camera, picture, background)
-            print(f"turn {turn}")
+            ui.show(f"turn {turn}")
             t0 = time.monotonic()
             first_token = None
             ran = 0
@@ -176,7 +181,7 @@ def run(task: str, model: str, live: bool, max_turns: int, effort: str, guard: G
             def take_photo() -> str | None:
                 nonlocal photo, looks
                 if not camera:
-                    print("  📷 camera is off (start with --camera)")
+                    ui.show("  📷 camera is off (start with --camera)")
                     history.append("look   <- camera is OFF: tell the user to start Sewak with --camera")
                     return None
                 if looks >= MAX_LOOKS:
@@ -185,13 +190,13 @@ def run(task: str, model: str, live: bool, max_turns: int, effort: str, guard: G
                 from .camera import snapshot
 
                 # The model asked, not you: every photo needs your yes, dry-run included.
-                ok = input(f"  📷 Sewak wants a camera photo for: {shown(task)[:80]}. Allow? [y/N] ").strip().lower() == "y"
+                ok = ui.ask(f"  📷 Sewak wants a camera photo for: {shown(task)[:80]}. Allow?")
                 if guard:
                     guard.touched = 0.0  # answering is not "touching" the task
                 if not ok:
                     history.append("look   <- the user said no to a camera photo")
                     return None
-                print("  📷 taking a camera photo")
+                ui.show("  📷 taking a camera photo")
                 photo = snapshot()
                 if photo is None:
                     history.append("look   <- camera unavailable (Camera permission for the terminal?)")
@@ -231,11 +236,11 @@ def run(task: str, model: str, live: bool, max_turns: int, effort: str, guard: G
             total = time.monotonic() - t0
             log("turn", turn=turn, first_token_ms=round((first_token or 0) * 1000),
                 total_ms=round(total * 1000), outcome=outcome, picture=picture)
-            print(f"  ({total:.1f}s, first token {first_token or 0:.1f}s)")
+            ui.show(f"  ({total:.1f}s, first token {first_token or 0:.1f}s)")
             if outcome == "done":
                 return summary
             if outcome == "paused":
-                print("  ⏸  paused: you touched the mouse/keyboard. Resuming after 2 s of quiet. Esc twice to stop.")
+                ui.show("  ⏸  paused: you touched the mouse/keyboard. Resuming after 2 s of quiet. Esc twice to stop.")
                 history.append("(user interrupted; look at the screen again)")
                 if paused < 10:  # your touching the mouse should not use up the task's turns
                     paused += 1
@@ -247,15 +252,15 @@ def run(task: str, model: str, live: bool, max_turns: int, effort: str, guard: G
                 history.append("(those same steps changed nothing: do it differently, or say what is blocking you)")
                 want_picture = True
             elif stuck > 1:
-                print("  ✗ stuck: the same steps keep changing nothing")
+                ui.show("  ✗ stuck: the same steps keep changing nothing", "error")
                 return ""
             t1 = time.monotonic()
             img = wait_for_change(img) if live else screenshot()
             log("settle", turn=turn, ms=round((time.monotonic() - t1) * 1000))
-        print(f"stopped after {turn} turns")
+        ui.show(f"stopped after {turn} turns")
         return ""
     except (Stop, KeyboardInterrupt):
-        print("\n⏹  stopped")
+        ui.show("\n⏹  stopped")
         log("stop", reason="esc" if guard and guard.stopped else "ctrl-c")
         return ""
     finally:
@@ -263,4 +268,4 @@ def run(task: str, model: str, live: bool, max_turns: int, effort: str, guard: G
             release_all()
         providers.end_task()
         log("end")
-        print(f"log: {log.path}")
+        ui.show(f"log: {log.path}")

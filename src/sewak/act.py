@@ -5,7 +5,7 @@ from __future__ import annotations
 import subprocess
 import time
 
-from . import ax
+from . import ax, ui
 from .commands import Command
 from .guard import Guard, Stop
 from .safety import ENTER_KEYS, gate, normalize_keys, shown
@@ -40,51 +40,51 @@ def execute(cmd: Command, scale: float, live: bool, guard: Guard | None = None, 
     if cmd.element is not None:
         el = next((e for e in elements if e.id == cmd.element), None)
         if el is None:
-            print(f"  ✗ no element #{cmd.element} this turn: {shown(cmd.line)}")
+            ui.show(f"  ✗ no element #{cmd.element} this turn: {shown(cmd.line)}", "error")
             return "invalid"
         p = [round(c) for c in el.center]
     elif cmd.verb in ("click", "double") and elements:
         el = ax.hit(elements, p[0], p[1])  # what the pixel click lands on, for the name check
     where = f'  -> #{el.id} {el.role} "{shown(el.name)}"' if el else (f"  -> points {p}" if p else "")
     if cmd.verb == "say":
-        print(f"  💬 {shown(cmd.text)}")
+        ui.show(f"  💬 {shown(cmd.text)}", "reply")
         return "said"
     if cmd.verb == "done":
-        print(f"  ✅ {shown(cmd.text)}")
+        ui.show(f"  ✅ {shown(cmd.text)}", "reply")
         return "done"
     under = el.name if el else ""
     if cmd.verb in ("click", "double"):
         under += " | " + ax.names_at(elements, *p[:2])
     verdict = gate(cmd, typed_before, under, target[1] if target else "", asked)
     if verdict == "deny":
-        print(f"  ⛔ denied: {shown(cmd.line)}")
+        ui.show(f"  ⛔ denied: {shown(cmd.line)}", "error")
         return "denied"
     if cmd.verb == "wait":
         if live:
             time.sleep(min(cmd.nums[0], 5000) / 1000)
         return "ran" if live else "dry"
     if not live:
-        print(f"  · {shown(cmd.line)}{where}" + ("  (would ask)" if verdict == "confirm" else ""))
+        ui.show(f"  · {shown(cmd.line)}{where}" + ("  (would ask)" if verdict == "confirm" else ""), "step")
         return "dry"
     into = f" in {shown(target[1])}" if target else ""
     if verdict == "confirm":
         keys = set(normalize_keys(cmd.text)) if cmd.verb == "press" else set()
         if ENTER_KEYS & keys and typed_before:
-            print(f"     Enter would submit: …{shown(typed_before[-80:])}")
+            ui.show(f"     Enter would submit: …{shown(typed_before[-80:])}")
         if {"command", "v"} <= keys:
             clip = subprocess.run(["pbpaste"], capture_output=True, text=True).stdout
-            print(f"     paste would insert: {shown(clip[:120])!r}")
-        ok = input(f"  ⚠️  confirm `{shown(cmd.line)}`{into}? [y/N] ").strip().lower() == "y"
+            ui.show(f"     paste would insert: {shown(clip[:120])!r}")
+        ok = ui.ask(f"  ⚠️  confirm `{shown(cmd.line)}`{where}{into}?")
         if guard:
             guard.touched = 0.0  # typing the answer is not "touching" the task
         if not ok:
-            print("  skipped")
+            ui.show("  skipped")
             return "skipped"
     # Another app may be in front by now: the model took seconds, or you answered in the terminal.
     if target is not None and cmd.verb != "open" and not ax.activate(target[0]):
-        print(f"  ✗ could not return to {shown(target[1])}; nothing was sent")
+        ui.show(f"  ✗ could not return to {shown(target[1])}; nothing was sent", "error")
         return "invalid"
-    print(f"  ▶ {shown(cmd.line)}{where}")
+    ui.show(f"  ▶ {shown(cmd.line)}{where}", "step")
 
     import pyautogui
 
@@ -116,17 +116,17 @@ def execute(cmd: Command, scale: float, live: bool, guard: Guard | None = None, 
                 time.sleep(0.1)
                 role, text_before = ax.focused(target[0])
             if role in ax.LIST_ROLES:
-                print("  ✗ no text field is focused; nothing was typed")
+                ui.show("  ✗ no text field is focused; nothing was typed", "error")
                 return "invalid"
             if not type_text(cmd.text, guard, target):
-                print("  ✗ another app came to the front; stopped typing")
+                ui.show("  ✗ another app came to the front; stopped typing", "error")
                 return "invalid"
             if text_before not in (None, cmd.text) and not text_changed(target[0], text_before):
-                print("  ✗ the text did not appear")
+                ui.show("  ✗ the text did not appear", "error")
                 return "invalid"
         elif cmd.verb == "window":
             if target is None or not ax.place_window(target[0], cmd.text):
-                print("  ✗ this window cannot be moved")
+                ui.show("  ✗ this window cannot be moved", "error")
                 return "invalid"
         elif cmd.verb == "press" and cmd.text in MEDIA_KEYS:
             media_key(cmd.text)
@@ -137,14 +137,14 @@ def execute(cmd: Command, scale: float, live: bool, guard: Guard | None = None, 
             if "://" in cmd.text:  # in the browser already in front, else your default one
                 browser = ["-a", target[1]] if target and target[1] in BROWSERS else []
                 if subprocess.run(["open", *browser, cmd.text], capture_output=True).returncode:
-                    print("  ✗ could not open that page")
+                    ui.show("  ✗ could not open that page", "error")
                     return "invalid"
                 if not browser:
                     ax.wait_front(lambda f: was is not None and f[0] != was[0], timeout=1.5)
                 return "ran"
             # argument list, no shell: the name is passed to `open -a` as one argument
             if subprocess.run(["open", "-a", cmd.text], capture_output=True).returncode:
-                print(f"  ✗ no app named {shown(cmd.text)!r}")
+                ui.show(f"  ✗ no app named {shown(cmd.text)!r}", "error")
                 return "invalid"
             # `open` returns before the app is in front (its name can differ: "Code")
             ax.wait_front(lambda f: f[1].casefold() == cmd.text.casefold() or (was is not None and f[0] != was[0]))
