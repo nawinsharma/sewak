@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import subprocess
 import time
 
@@ -77,6 +78,9 @@ def execute(cmd: Command, scale: float, live: bool, guard: Guard | None = None, 
         if {"command", "v"} <= keys:
             clip = subprocess.run(["pbpaste"], capture_output=True, text=True).stdout
             ui.show(f"     paste would insert: {shown(clip[:120])!r}")
+        sending = cmd.verb == "click" and re.search(r"\b(send|post|submit|reply)\b", under, re.I)
+        if (sending or {"command", "shift", "d"} <= keys) and typed_before:
+            ui.show(f"     it would send: …{shown(typed_before[-160:])}")
         ok = ui.ask(f"  ⚠️  confirm `{shown(cmd.line)}`{where}{into}?")
         if guard:
             guard.touched = 0.0  # typing the answer is not "touching" the task

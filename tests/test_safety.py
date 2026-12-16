@@ -37,8 +37,10 @@ def test_deny_phrase_spelled_with_key_presses():
 
 
 def test_confirms_risky_text():
-    for line in ('type "please send it"', 'type "a\\nb"', 'type "remove dust"', 'type "ls | head"'):
+    for line in ('type "my password is x"', 'type "a\\nb"', 'type "ls | head"'):
         assert g(line) == "confirm", line
+    for line in ('type "please send it by Friday"', 'type "remove dust"', 'type "buy milk"'):
+        assert g(line) == "allow", line  # words in an email are not actions
     assert gate(typed("hi\rthere")) == "confirm"
 
 
@@ -93,10 +95,10 @@ def test_open_only_plain_app_names():
 
 
 def test_words_the_user_dictated_do_not_ask():
-    buy = parse_line('type "buy milk"')
-    assert gate(buy) == "confirm"
-    assert gate(buy, asked="open notes and write Buy Milk") == "allow"
-    assert gate(buy, asked="write buy milk", app="Terminal") == "confirm"
+    pin = parse_line('type "my pin is 4821"')
+    assert gate(pin) == "confirm"
+    assert gate(pin, asked="note that my pin is 4821") == "allow"
+    assert gate(parse_line('type "buy milk"'), asked="write buy milk", app="Terminal") == "confirm"
     assert gate(parse_line('type "sudo ls"'), asked="type sudo ls") == "deny"
     assert gate(parse_line("press return"), asked="press return") == "confirm"
 
@@ -147,3 +149,21 @@ def test_small_deletions_do_not_ask_big_ones_do():
         assert gate(parse_line("press cmd+delete"), app=app) == "confirm", app
     assert gate(parse_line("press cmd+shift+backspace"), app="Finder") == "confirm"  # empty the Trash
     assert gate(parse_line("click #1"), target="Delete account") == "confirm"
+
+
+def test_sending_mail_asks():
+    assert gate(parse_line("press cmd+shift+d"), app="Mail") == "confirm"  # Mail's send shortcut
+    assert gate(parse_line("press cmd+return"), app="Google Chrome") == "confirm"  # Gmail's
+    assert gate(parse_line("click #4"), target="Send") == "confirm"
+    assert gate(parse_line('type "ravi@example.com"'), app="Mail") == "allow"
+
+
+def test_address_bar_odd_addresses_ask():
+    ret = parse_line("press return")
+
+    def bar(value):
+        return gate(ret, app="Google Chrome", focus="Address and search bar", focus_value=value, asked="open notes")
+    for value in ("localhost:8080", "192.168.1.1/admin", "javascript:alert(1)", "evil.example/x y", "0x7f000001"):
+        assert bar(value) == "confirm", value
+    assert bar("cheap flights to delhi") == "allow"
+    assert bar("weather") == "confirm"  # one bare word could be an address

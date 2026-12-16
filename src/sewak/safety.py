@@ -14,6 +14,9 @@ from urllib.parse import urlsplit
 from .commands import Command
 
 RISKY = re.compile(r"\b(send|delete|remove|pay|buy|purchase|submit|password|checkout|transfer)\b", re.I)
+SECRET_WORDS = re.compile(r"\b(password|passcode|pin|otp|cvv|card number|ssn|seed phrase|private key)\b", re.I)
+# Shortcuts that send at once: Mail (cmd+shift+d), many apps (cmd+return is caught with Return).
+SEND_SHORTCUTS = [{"command", "shift", "d"}]
 # Typed text that could wreck the machine if it lands in a terminal.
 DENY = re.compile(
     r"\bsudo\b|\brm\s+-[a-z]*[rf]|\bmkfs\b|\bdd\s+if=|\bchmod\s+-R\b|\bchown\s+-R\b"
@@ -79,6 +82,7 @@ def gate_url(url: str, asked: str) -> str:
     except ValueError:
         return "deny"
     if (parts.scheme not in ("http", "https") or not host or parts.username is not None
+            or host == "localhost" or re.fullmatch(r"[\d.]+|\[?[0-9a-f:]+\]?|0x[0-9a-f]+", host, re.I)
             or len(url) > MAX_TYPE or any(c.isspace() or not c.isprintable() for c in url)):
         return "deny"
     named = re.search(rf"(?<![\w.-]){re.escape(host)}(?![\w-]|\.\w)", asked, re.I)
@@ -133,7 +137,7 @@ def gate(cmd: Command, typed_before: str = "", target: str = "", app: str = "", 
         # shell metacharacters mean it may be a command line
         if any(not c.isprintable() for c in cmd.text) or SHELL_META.search(cmd.text):
             return "confirm"
-        if RISKY.search(cmd.text) and cmd.text.casefold() not in asked.casefold():
+        if SECRET_WORDS.search(cmd.text) and cmd.text.casefold() not in asked.casefold():
             return "confirm"
     if cmd.verb == "press":
         if (ch := typed_chars(cmd)) and DENY.search(typed_before[-200:] + ch):
@@ -142,12 +146,13 @@ def gate(cmd: Command, typed_before: str = "", target: str = "", app: str = "", 
         # Return in a browser's address bar loads what it holds: a search, or a site the gate checks.
         if keys & ENTER_KEYS and len(keys) == 1 and app in BROWSER_APPS and ADDRESS_BAR.search(focus):
             value = focus_value.strip()
-            if value and " " not in value and "." in value:  # an address
-                url = value if "://" in value else "https://" + value
+            first = value.split()[0] if value else ""
+            if re.search(r"[:/\\]", value) or "." in first:  # an address of some kind: the URL rules decide
+                url = first if "://" in first else "https://" + first
                 return "allow" if gate_url(url, asked) == "allow" else "confirm"
-            if value and not RISKY.search(value):  # a plain search
+            if " " in value and not RISKY.search(value):  # several plain words: a search
                 return "allow"
-        if ENTER_KEYS & keys:
+        if ENTER_KEYS & keys or any(combo <= keys for combo in SEND_SHORTCUTS):
             return "confirm"
         # Delete or Backspace on its own removes a character or what is selected in the app you
         # work in: no question. With Command it trashes files, mail, notes; with Shift it can empty the Trash.
