@@ -95,6 +95,7 @@ def execute(cmd: Command, scale: float, live: bool, guard: Guard | None = None, 
 
     import pyautogui
 
+    pyautogui.PAUSE = 0.01  # its default sleeps 0.1 s after every call: seconds per drawn line
     if guard:
         guard.self_until = float("inf")  # our own input is not a user touch
     try:
@@ -115,7 +116,8 @@ def execute(cmd: Command, scale: float, live: bool, guard: Guard | None = None, 
                 for x, y in zip(p[2::2], p[3::2]):
                     if guard and guard.stopped:
                         raise Stop
-                    pyautogui.moveTo(x, y, duration=0.3 if cmd.verb == "drag" else 0.015)
+                    pyautogui.moveTo(x, y, duration=0.3 if cmd.verb == "drag" else 0)
+                    time.sleep(0.016)  # one screen refresh: faster and drawing apps drop points
             finally:
                 pyautogui.mouseUp(button="left")
         elif cmd.verb == "scroll":
@@ -147,6 +149,7 @@ def execute(cmd: Command, scale: float, live: bool, guard: Guard | None = None, 
             media_key(cmd.text)
         elif cmd.verb == "press":
             pyautogui.hotkey(*normalize_keys(cmd.text))
+            time.sleep(0.05)  # let the app act on a shortcut before the next step
         elif cmd.verb == "open":
             was = ax.front_app()
             if "://" in cmd.text:  # in the browser already in front, else your default one

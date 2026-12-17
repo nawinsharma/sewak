@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 import time
 from pathlib import Path
@@ -50,21 +51,29 @@ def signature(front: tuple[int, str] | None) -> tuple:
         return front, ""
 
 
-def settle(front: tuple[int, str] | None, timeout: float = 1.5, quiet: float = 0.5) -> None:
-    """After acting: wait until the window changed and holds still. Return early when nothing
-    changes (drawing on a canvas, a key the app ignores); give up waiting at `timeout`."""
+def settle(front: tuple[int, str] | None, timeout: float = 1.5, quiet: float = 0.4,
+           guard: Guard | None = None) -> None:
+    """After acting: wait until the window changed and holds still. Return after `quiet` seconds when
+    nothing changes (drawing on a canvas, a key the app ignores); give up waiting at `timeout`."""
     t0 = time.monotonic()
     first = last = signature(front)
-    changed = False
-    while time.monotonic() - t0 < timeout:
-        time.sleep(0.1)
+    changed, still = False, 0
+    while time.monotonic() - t0 < timeout and not (guard and guard.stopped):
+        time.sleep(0.08)
         now = signature(front)
-        if changed and now == last:
-            return
         changed = changed or now != first
+        still = still + 1 if now == last else 0
+        if changed and still >= 2:  # twice in a row: not just a gap while a page loads
+            return
         if not changed and time.monotonic() - t0 > quiet:
             return
         last = now
+
+
+# Steps whose effect shows at once, or not in the element list at all.
+IMMEDIATE = {"draw", "drag", "move", "scroll", "type"}
+# Requests that need eyes: send a picture from the first turn instead of waiting to be asked.
+VISUAL = re.compile(r"\b(draw|sketch|paint|colou?r|picture|photo|image|look|see|canvas|design|excalidraw|figma)\b", re.I)
 
 
 def run_instant(cmds: list, live: bool, guard: Guard | None = None) -> bool:
@@ -126,7 +135,8 @@ def run(task: str, model: str, live: bool, max_turns: int, effort: str, guard: G
     last_front = None
     said = False
     last_turn, stuck = None, 0  # the same steps on the same screen: going nowhere
-    want_picture = False  # the model asked, or the last step failed
+    want_picture = bool(VISUAL.search(task))  # it needs eyes, the model asked, or the last step failed
+    seen_in: set[str] = set()  # apps where the model needed a picture: it will need the next one too
 
     try:
         turn = 0
@@ -148,7 +158,7 @@ def run(task: str, model: str, live: bool, max_turns: int, effort: str, guard: G
                 log("ax_error", error=repr(e))
             log("ax", turn=turn, app=app_name, elements=len(els), ms=round((time.monotonic() - t_ax) * 1000))
             # A picture is the slow and private part of a turn: send it only when the list is not enough.
-            picture = want_picture or sum(e.role != "text" for e in els) < MIN_ELEMENTS
+            picture = want_picture or app_name in seen_in or sum(e.role != "text" for e in els) < MIN_ELEMENTS
             want_picture = False
             context = build_context(task, app_name, els, scale, history, camera, picture, background)
             ui.show(f"turn {turn}")
@@ -156,10 +166,11 @@ def run(task: str, model: str, live: bool, max_turns: int, effort: str, guard: G
             first_token = None
             ran = 0
             steps: list[str] = []
+            acted = ""  # the last step that could have changed the screen
             buf, outcome = "", None  # outcome: None | "done" | "paused" | "look" | "look again"
 
             def handle(line: str) -> str | None:
-                nonlocal typed, ran, want_picture, looks, said, summary
+                nonlocal acted, typed, ran, want_picture, looks, said, summary
                 cmd = parse_line(line)
                 if cmd is None:
                     return None
@@ -175,10 +186,18 @@ def run(task: str, model: str, live: bool, max_turns: int, effort: str, guard: G
                         history.append("screenshot   <- it is already attached")
                         return None
                     want_picture = True
+                    seen_in.add(app_name)
                     looks += looks < MAX_LOOKS
                     return "look"
                 t_line = time.monotonic() - t0
-                verdict = execute(cmd, scale, live, guard, typed, els, front, task)
+                if live and cmd.verb == "wait":  # as long as needed, not as long as the model guessed
+                    limit = min(cmd.nums[0], 5000) / 1000
+                    settle(front, timeout=limit, quiet=min(limit, 1.0), guard=guard)
+                    verdict = "ran"
+                else:
+                    verdict = execute(cmd, scale, live, guard, typed, els, front, task)
+                if verdict == "ran":
+                    acted = cmd.verb
                 if verdict in ("ran", "dry"):
                     typed = (typed + typed_chars(cmd))[-500:]
                 log("cmd", turn=turn, verb=cmd.verb, chars=len(cmd.text), verdict=verdict,
@@ -280,8 +299,8 @@ def run(task: str, model: str, live: bool, max_turns: int, effort: str, guard: G
                 ui.show("  ✗ stuck: the same steps keep changing nothing", "error")
                 return ""
             t1 = time.monotonic()
-            if live:
-                settle(front)
+            if live and acted not in ("", "wait"):  # nothing done: nothing to wait for
+                settle(front, quiet=0.1 if acted in IMMEDIATE else 0.4, guard=guard)
             log("settle", turn=turn, ms=round((time.monotonic() - t1) * 1000))
         ui.show(f"stopped after {turn} turns")
         return ""

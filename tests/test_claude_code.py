@@ -60,3 +60,12 @@ def test_environment_drops_keys_and_parent_session():
 def test_bare_name_means_sonnet():
     assert providers.split("claude-code") == ("claude-code", "sonnet")
     assert providers.split("claude-code:haiku") == ("claude-code", "haiku")
+
+
+def test_a_long_task_moves_to_a_spare_that_is_already_running():
+    turns = []
+    for _ in range(claude_code.SWAP_AFTER + 1):
+        spare = claude_code._spare
+        turns.append("".join(ask()).split('"')[1])
+    assert turns == ["turn 1", "turn 2", "turn 3", "turn 1"]
+    assert spare is not None and claude_code._session is spare

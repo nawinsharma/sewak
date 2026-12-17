@@ -49,6 +49,7 @@ class Session:
     def __init__(self, model: str, system: str, effort: str) -> None:
         WORKDIR.mkdir(parents=True, exist_ok=True, mode=0o700)
         self.key = (model, system, effort)
+        self.asks = 0
         self.busy = False  # a reply is still coming that nobody reads any more
         self.events: queue.Queue[dict | None] = queue.Queue()
         self.proc = subprocess.Popen(
@@ -82,6 +83,7 @@ class Session:
 
     def ask(self, content: list[dict]) -> Iterator[str]:
         self.busy = True
+        self.asks += 1
         try:
             self.proc.stdin.write(json.dumps({"type": "user", "message": {"role": "user", "content": content}}) + "\n")
             self.proc.stdin.flush()
@@ -115,14 +117,22 @@ class Session:
 
 
 _session: Session | None = None
+_spare: Session | None = None  # started while the current one works, so a swap costs nothing
+SWAP_AFTER = 3  # turns; every turn repeats the whole state, so a long conversation only slows replies
 
 
 def stream(model: str, system: str, content: list[dict], effort: str) -> Iterator[str]:
     """Every turn carries the full task state, so a fresh process can take over at any point."""
-    global _session
-    if _session is None or _session.key != (model, system, effort) or not _session.ready():
+    global _session, _spare
+    key = (model, system, effort)
+    if _session is not None and _spare is not None and _spare.key == key and _session.asks >= SWAP_AFTER:
+        _session.close()
+        _session, _spare = _spare, None
+    if _session is None or _session.key != key or not _session.ready():
         close()
-        _session = Session(model, system, effort)
+        _session = Session(*key)
+    if _session.asks == SWAP_AFTER - 1 and _spare is None:
+        _spare = Session(*key)
     yield from _session.ask(content)
 
 
@@ -136,17 +146,20 @@ def prewarm(model: str, system: str, effort: str) -> None:
 
 def restart() -> None:
     """End of a task: a fresh conversation, already started for the next one."""
+    global _session, _spare
     if _session is not None:
         key = _session.key
-        close()
+        _session.close()
+        _session, _spare = _spare, None
         prewarm(*key)
 
 
 def close() -> None:
-    global _session
-    if _session is not None:
-        _session.close()
-        _session = None
+    global _session, _spare
+    for session in (_session, _spare):
+        if session is not None:
+            session.close()
+    _session = _spare = None
 
 
 atexit.register(close)

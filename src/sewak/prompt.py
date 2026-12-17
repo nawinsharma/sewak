@@ -24,7 +24,7 @@ press KEY[+KEY]           (e.g. press cmd+l, press return; media keys: playpause
 open "App name"           (launch or bring forward any app: open "Google Chrome", open "Photo Booth")
 open "https://..."        (open a web page; for a web search use https://www.google.com/search?q=...)
 window PLACE              (left, right, full or center: arrange the front window)
-wait MS                   (max 5000)
+wait MS                   (max 5000, ends early once the screen is ready; rarely needed: Sewak already waits after each turn)
 screenshot                (get a picture of the screen next turn, when none is attached and the element list is not enough)
 look                      (take a photo with the Mac's camera; you see it next turn)
 say "short message"       (tell the user something)

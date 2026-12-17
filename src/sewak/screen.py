@@ -27,9 +27,9 @@ def screenshot():
     global _size
     from PIL import Image
 
-    with tempfile.NamedTemporaryFile(suffix=".png") as f:
+    with tempfile.NamedTemporaryFile(suffix=".jpg") as f:
         # macOS native capture, physical pixels (Retina = 2x points)
-        if subprocess.run(["screencapture", "-x", "-m", f.name]).returncode:
+        if subprocess.run(["screencapture", "-x", "-m", "-t", "jpg", f.name]).returncode:
             sys.exit("Screen capture failed. Allow Screen Recording for Sewak (or your terminal, if you run it there) in "
                      "System Settings > Privacy & Security, then restart it.")
         img = Image.open(f.name).convert("RGB")

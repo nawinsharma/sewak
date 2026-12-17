@@ -61,7 +61,7 @@ def test_stuck_task_stops(monkeypatch, fake_run, capsys):
         reset=lambda: None, wait_quiet=lambda: None, stopped=False, touched_since=lambda t: False))
     monkeypatch.setattr(agent, "execute", lambda *a, **k: "ran")
     monkeypatch.setattr(agent, "release_all", lambda: None)
-    monkeypatch.setattr(agent, "settle", lambda front: None)
+    monkeypatch.setattr(agent, "settle", lambda front, **kwargs: None)
     run = agent.run
     monkeypatch.setattr(agent, "run", lambda *a, **k: run(*a, **{**k, "live": True}))
     turns = fake_run([["click #1\n"] for _ in range(9)], BUTTONS, max_turns=9)
@@ -102,3 +102,15 @@ def test_settle_waits_for_a_change_to_finish(monkeypatch):
     monkeypatch.setattr(agent, "signature", lambda front: next(states))
     t0 = time.monotonic(); agent.settle(None)
     assert 0.35 < time.monotonic() - t0 < 0.8
+
+
+def test_an_app_that_needed_a_picture_gets_one_every_turn(fake_run):
+    # it used to alternate: no picture, "screenshot", picture, no picture, "screenshot" ...
+    turns = fake_run([["screenshot\n"], ["click #1\n"], ["click #2\n"], ["done"]], BUTTONS, max_turns=3)
+    assert turns == [["text"], ["image", "text"], ["image", "text"], ["image", "text"]]
+
+
+def test_visual_requests_start_with_a_picture():
+    for text in ("draw a cat", "what color is it", "open excalidraw"):
+        assert agent.VISUAL.search(text), text
+    assert not agent.VISUAL.search("compute 12 times 9")
